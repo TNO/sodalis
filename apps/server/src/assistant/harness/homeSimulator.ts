@@ -273,14 +273,20 @@ function latestSensorResults(snapshot: LatestSnapshot, args: Record<string, unkn
     return { status: "incomplete", reason: "The latest-reading index is truncated and holds no matching reading." };
   }
   const limit = Number(args.limit);
+  const requested = selected.slice(0, limit);
   const bounded: Record<string, unknown> = boundedResult("query_sensor_data", {
-    events: selected.slice(0, limit), has_more: false, through: clock,
+    events: requested, has_more: false, through: clock,
   }, {});
-  if (bounded.truncated === true) {
+  // Keep only the leading readings that survived the bounds unchanged; a reading with a cut field is not latest evidence.
+  const visible = Array.isArray(bounded.events) ? bounded.events : [];
+  let whole = 0;
+  while (whole < visible.length && JSON.stringify(visible[whole]) === JSON.stringify(requested[whole])) whole += 1;
+  if (requested.length > 0 && whole === 0) {
     return { status: "incomplete", reason: "Latest readings exceed the bounded response size." };
   }
   delete bounded.next_after_sequence;
-  return { ...bounded, has_more: false, truncated: snapshot.truncated || selected.length > limit,
+  return { ...bounded, events: requested.slice(0, whole), has_more: false,
+    truncated: snapshot.truncated || selected.length > limit || whole < requested.length,
     selection: "latest_per_sensor_property" };
 }
 

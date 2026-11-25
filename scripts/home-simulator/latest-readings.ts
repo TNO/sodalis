@@ -86,7 +86,8 @@ export function createLatestReadingIndex(call: Call, waitMs = 2_500) {
       const session = await call("get_session");
       const clock = session.simulation_time;
       if (!isTime(clock)) throw new Error("Malformed session clock.");
-      if (clock === completeAt) return snapshot(clock);
+      // A newer catch-up may already have folded pages beyond completeAt; never label those as `clock`.
+      if (clock === completeAt && foldedAt === completeAt) return snapshot(clock);
       // Concurrent requests share one catch-up, then re-check the clock.
       running ??= catchUp(clock).finally(() => { running = undefined; });
       await running;

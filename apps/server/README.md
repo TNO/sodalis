@@ -368,6 +368,9 @@ index (`GET /observations/latest`) instead of scanning history. It accepts only
 not before the clock; `start`, `after_sequence` or an earlier `end` return
 `invalid_arguments` (past windows use history without `latest`). `truncated`
 means other results or evidence were omitted, including a truncated index.
+When the matching readings exceed the bounded response size, the result lists
+the leading readings that fit whole (never a reading with a cut field) with
+`truncated: true`; it is `incomplete` only if not even one reading fits.
 The result is `incomplete`, never newer data, when the index is at another
 clock (the replay advanced during the conversation) or is truncated without a
 match. While the bridge is still indexing, the result is `incomplete` with
