@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile, mkdir, lstat } from "node:fs/promises";
-import { networkInterfaces } from "node:os";
+import { createServer, isIP } from "node:net";
 import { dirname, resolve } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
 import { parseCompanionAuditJsonl } from "../apps/server/src/assistant/harness/auditReport.js";
@@ -21,19 +21,31 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-function localOrigin(input: string): string {
+async function localOrigin(input: string): Promise<string> {
   const url = new URL(input);
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  const addresses = Object.values(networkInterfaces()).flatMap((entries) => entries?.map((entry) => entry.address) ?? []);
+  const octets = host.split(".").map(Number);
+  const privateAddress = isIP(host) === 4
+    ? octets[0] === 127 || octets[0] === 10 ||
+      (octets[0] === 172 && octets[1]! >= 16 && octets[1]! <= 31) ||
+      (octets[0] === 192 && octets[1] === 168)
+    : isIP(host) === 6 && (host === "::1" || /^(fc|fd)[0-9a-f]{2}:/i.test(host));
   if (url.protocol !== "http:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash ||
-      !["127.0.0.1", "::1", ...addresses].includes(host)) {
+      !privateAddress) {
     throw new Error("Endpoints must be plain HTTP origins on a local interface, without credentials or paths.");
   }
+  await new Promise<void>((resolve, reject) => {
+    const server = createServer();
+    server.once("error", () => reject(new Error("Endpoint address is not locally bindable.")));
+    server.listen({ host, port: 0 }, () => server.close((error) => error ? reject(error) : resolve()));
+  });
   return url.origin;
 }
 
 function questions(value: unknown): Question[] {
-  if (!Array.isArray(value) || value.length !== 10) throw new Error("Manifest must contain exactly 10 questions.");
+  if (!Array.isArray(value) || value.length < 10 || value.length > 15) {
+    throw new Error("Manifest must contain 10 to 15 questions.");
+  }
   const result = value.map((item): Question => {
     if (!object(item) || !["id", "category", "question", "rubric"].every((key) =>
       typeof item[key] === "string" && (item[key] as string).trim().length > 0) ||
@@ -43,7 +55,7 @@ function questions(value: unknown): Question[] {
     }
     return { id: item.id, category: String(item.category), question: item.question, rubric: String(item.rubric) };
   });
-  if (new Set(result.map((item) => item.id)).size !== 10) throw new Error("Question ids must be unique.");
+  if (new Set(result.map((item) => item.id)).size !== result.length) throw new Error("Question ids must be unique.");
   return result;
 }
 
@@ -109,9 +121,14 @@ async function submit(origin: string, row: Row, question: string): Promise<void>
     if (typeof terminal.text === "string") row.answer = String(sanitizeCompanionAuditRecord(terminal.text));
   } catch (error) {
     controller.abort();
-    await fetch(`${origin}/api/assistant/workflows/${row.workflowId}/cancel`, {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(3_000),
-    }).catch(() => undefined);
+    try {
+      const cancellation = await fetch(`${origin}/api/assistant/workflows/${row.workflowId}/cancel`, {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(3_000),
+      });
+      if (!cancellation.ok) console.error(`Cancellation of ${row.workflowId} returned HTTP ${cancellation.status}.`);
+    } catch (cancelError) {
+      console.error(`Cancellation of ${row.workflowId} failed: ${cancelError instanceof Error ? cancelError.message : String(cancelError)}`);
+    }
     throw error;
   } finally {
     clearTimeout(timer);
@@ -121,12 +138,28 @@ async function submit(origin: string, row: Row, question: string): Promise<void>
 
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
+    help: { type: "boolean", short: "h", default: false },
     manifest: { type: "string" }, "base-env": { type: "string" }, env: { type: "string" },
     handoff: { type: "string" }, bridge: { type: "string" }, workflow: { type: "string" },
     clock: { type: "string" }, repetitions: { type: "string", default: "1" },
     execute: { type: "boolean", default: false }, approve: { type: "string" },
     review: { type: "string" }, audit: { type: "string" },
   } });
+  if (values.help) {
+    console.log(`Home Simulator workflow evaluation (no network calls without --execute)
+
+Plan: pnpm home-simulator:eval --manifest <file> --bridge <local-http-origin>
+  --workflow <local-http-origin> --clock <exact-bridge-clock>
+  [--base-env <file>] [--env <overlay>] [--handoff <file>] [--repetitions 1|3]
+Execute: repeat the plan arguments with --execute --approve <plan-digest>.
+  Obtain explicit consent per invocation before submitting Azure questions.
+Review: pnpm home-simulator:eval --review <logs/run.json> --audit <logs/audit.jsonl>
+
+Default files are .env and logs/home-simulator/session.json. The plan discloses
+the questions, selected configuration, replay and maximum call envelope; verify
+the running AI and bridge match it. Results and audits stay private in logs/.`);
+    return;
+  }
   if (values.review) {
     if (!values.audit) throw new Error("--review requires --audit.");
     const runPath = resolve(values.review);
@@ -187,8 +220,8 @@ async function main(): Promise<void> {
     throw new Error("Azure deployment and URL are required.");
   }
   const handoff = readSessionHandoff(resolve(values.handoff ?? resolve(logs, "home-simulator/session.json")));
-  const bridge = localOrigin(values.bridge);
-  const workflow = localOrigin(values.workflow);
+  const bridge = await localOrigin(values.bridge);
+  const workflow = await localOrigin(values.workflow);
   if (!Number.isFinite(Date.parse(values.clock))) throw new Error("Provide a valid replay clock.");
   if (manifestFile.datasetId !== handoff.datasetId || manifestFile.scenario !== handoff.scenario ||
       !Number.isFinite(Date.parse(manifestFile.replayTime)) ||
