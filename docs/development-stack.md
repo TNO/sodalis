@@ -1206,7 +1206,7 @@ every process it started. Without `HOME_SIMULATOR_ROOT` it is skipped, as in
 
 The local-only `pnpm home-simulator:eval` plan reads `.env`, the optional
 `--env` overlay, the replay handoff, and a JSON manifest with `datasetId`,
-`scenario`, `replayTime`, and a `questions` array of exactly 10 objects with
+`scenario`, `replayTime`, and a `questions` array of 10 to 15 objects with
 unique `id`, `category`, `question`, and `rubric` strings. The committed
 `scripts/home-simulator/questions-avatar-support.json` is grounded in the
 synthetic dataset and replay time recorded in that file. Rubrics stay local:
@@ -1242,7 +1242,7 @@ the running processes use. Verify their identity and settings, audit enablement,
 and data readiness. Obtain explicit consent for every Azure invocation,
 including the disclosed data and envelope, before repeating the same command
 with `--execute --approve <plan-digest>`. Use `--repetitions 3` for a
-confirmation checkpoint; each invocation permits at most 30 submissions.
+confirmation checkpoint; each invocation permits at most 45 submissions.
 This does not enforce a cross-run spending budget: maintain that separately.
 Execution probes bridge health, clock and context and stops on infrastructure
 failure or clock drift. It also checks AI readiness and workflow mode; these
