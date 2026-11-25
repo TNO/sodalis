@@ -335,6 +335,27 @@ async function sensorSourceFeedback(
   };
 }
 
+function withBoundedSensorFeedback(
+  result: Record<string, unknown>, feedback: Record<string, unknown>,
+): Record<string, unknown> {
+  const combine = (sourceFeedback: Record<string, unknown>) => ({
+    ...result, source_feedback: sourceFeedback,
+  });
+  let combined = combine(feedback);
+  if (JSON.stringify(combined).length <= 16_000) return combined;
+
+  const sources = Array.isArray(feedback.sources) ? feedback.sources : [];
+  const retained = [...sources];
+  while (retained.length > 0) {
+    retained.pop();
+    combined = combine({
+      ...feedback, complete: false, filter_observation: "unknown", sources: retained,
+    });
+    if (JSON.stringify(combined).length <= 16_000) return combined;
+  }
+  return combined;
+}
+
 const descriptions: Record<SimulatorToolName, string> = {
   query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. Empty filtered lookups include source feedback from visible observations, not proof of sensor absence. For latest readings use latest=true: this scans bounded matching history and returns the latest timestamp per sensor/property, or incomplete if the scan cannot finish. Without latest, observations are oldest first; follow next_after_sequence when has_more is true. End is clamped to the replay clock.",
   get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. Page with offset and next_offset.",
@@ -373,7 +394,7 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
             if (scan.status !== "ok") return scan;
             const result = latestSensorResults(scan.data, Number(limit));
             if (result.status === "no_data" && (args.sensor_uri !== undefined || args.property !== undefined)) {
-              return { ...result, source_feedback: await sensorSourceFeedback(source, args, callSignal) };
+              return withBoundedSensorFeedback(result, await sensorSourceFeedback(source, args, callSignal));
             }
             return result;
           }
@@ -384,7 +405,7 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
         const bounded = boundedResult(name, result.data, args);
         if (name === "query_sensor_data" && bounded.status === "no_data" &&
             (args.sensor_uri !== undefined || args.property !== undefined)) {
-          return { ...bounded, source_feedback: await sensorSourceFeedback(source, args, callSignal) };
+          return withBoundedSensorFeedback(bounded, await sensorSourceFeedback(source, args, callSignal));
         }
         return bounded;
       });

@@ -94,6 +94,43 @@ describe("Home Simulator assistant tools", () => {
     });
   });
 
+  it("bounds empty filtered history and latest results without cutting source identifiers", async () => {
+    const h = await setup();
+    const sources = Array.from({ length: 8 }, (_, index) => ({
+      sensor_uri: `sensor-${index}-${"\u0001".repeat(285)}`,
+      target_uri: `target-${index}-${"\u0002".repeat(285)}`,
+      property: `property-${index}-${"\u0003".repeat(285)}`,
+    }));
+    h.replies.set("/tools/query_sensor_data", {
+      get body() {
+        return {
+          events: h.requests.at(-1)?.body.sensor_uri
+            ? []
+            : sources.map((source, index) => ({
+              ...source, sequence: index + 1, timestamp: "2025-02-15T09:00:00Z", value: 19,
+            })),
+          has_more: false, next_after_sequence: 8, through: SIMULATION_TIME,
+        };
+      },
+    });
+
+    for (const params of [
+      { sensor_uri: "missing", property: "missing", latest: true },
+      { sensor_uri: "missing", property: "missing" },
+    ]) {
+      const result = await call(h.tools, "query_sensor_data", params);
+      expect(result.status).toBe("no_data");
+      expect(JSON.stringify(result).length).toBeLessThanOrEqual(16_000);
+      expect(result.source_feedback).toMatchObject({
+        complete: false, filter_observation: "unknown",
+      });
+      const visible = (result.source_feedback as { sources: Record<string, string>[] }).sources;
+      expect(visible.length).toBeLessThan(sources.length);
+      expect(visible.every((source) => sources.some((candidate) =>
+        JSON.stringify(candidate) === JSON.stringify(source)))).toBe(true);
+    }
+  });
+
   it("reports incomplete scans without claiming latest or a complete source inventory", async () => {
     const h = await setup();
     h.replies.set("/tools/query_sensor_data", {
