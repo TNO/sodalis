@@ -34,3 +34,7 @@
   checks, comparison scripts, and live tests. First check which providers
   `.env` and any `--env` overlay select; without consent for that run, ask,
   or verify with a local or mock selection instead.
+- Documented changes to Sodalis-owned Pi-facing tools and adapters are
+  preapproved. Home Simulator's MCP tools are separately owned: leave them
+  unchanged. Record needed upstream changes as change-request-style notes
+  inside Sodalis, without opening issues in the Home Simulator repository.

@@ -73,6 +73,13 @@ evaluation framework, or a separate latency study.
   avatar-role-only, read-only boundary governed by ADR 0007 and ADR 0009.
   The Home Simulator supplies generated replay data; the Home Assistant
   simulator is its separate, commandable counterpart in the simulated home.
+- **Tool ownership and change approval.** Documented changes to Sodalis-owned
+  Pi-facing tools and adapters are preapproved, including bounded host-side
+  selection and discovery feedback. Keep Home Simulator's separately owned MCP
+  tools unchanged. When an upstream change would be preferable, record its
+  motivation, proposed contract/behavior, and acceptance examples as a
+  change-request-style note inside Sodalis; do not open upstream issues.
+  This standing approval does not authorize cloud runs.
 - **Immediate iteration.** Begin with the existing simulator integration and
   audit facilities. Establish a baseline, classify a failure, make one small
   coherent intervention, validate locally, obtain run consent, compare, and
