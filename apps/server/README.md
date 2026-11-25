@@ -360,21 +360,37 @@ first. The replay is immutable: dialogue cannot advance it or change the home.
 Existing Home action confirmation requirements are unchanged.
 
 `query_sensor_data` also accepts `latest: true`: it returns the latest event by
-observation timestamp per matching sensor/property within `start`/`end`, breaking
-timestamp ties by sequence. `limit` caps returned groups; `truncated` means
-other groups or evidence were omitted. It cannot be combined with
-`after_sequence`. Without `latest`, history events and pagination are unchanged.
-The host scans at most eight bridge pages of 250 events within the existing
-four-second timeout. An incomplete scan, malformed continuation or failed
-bridge never yields a claimed latest reading.
+observation timestamp per matching sensor/property at the replay clock, breaking
+timestamp ties by sequence, with `selection: "latest_per_sensor_property"` and
+`through` set to the clock. It reads one snapshot of the bridge's latest-reading
+index (`GET /observations/latest`) instead of scanning history. It accepts only
+`sensor_uri`, `property`, `limit` (distinct results, default 50) and an `end`
+not before the clock; `start`, `after_sequence` or an earlier `end` return
+`invalid_arguments` (past windows use history without `latest`). `truncated`
+means other results or evidence were omitted, including a truncated index.
+The result is `incomplete`, never newer data, when the index is at another
+clock (the replay advanced during the conversation) or is truncated without a
+match. While the bridge is still indexing, the result is `incomplete` with
+`retryable: true`; such results are not cached, so an identical retry reaches
+the bridge again within the per-workflow call budget. Without `latest`,
+history events and pagination are unchanged.
 
-An empty sensor lookup with a sensor or property filter includes bounded
-`source_feedback` from observed replay events. `observed` means the filter
-combination was seen outside the requested window; `not_observed` means no
-matching events were seen in the completed scan; `unknown` means the scan
-could not establish either. The source list has at most eight entries and
-`complete: false` indicates a partial list or scan. Even a complete scan covers
-only observations visible at the replay clock, not the home sensor inventory.
+Tool descriptions tell the model never to guess `sensor_uri` or `property`:
+an unfiltered `latest: true` call lists every observed sensor/property with its
+`target_uri`, and the `query_ontology` description includes a SELECT template
+that maps each target (labels may be Dutch) to the exact `sensor_uri` and
+`property` used in sensor events.
+
+An empty sensor lookup (latest or history) with a sensor or property filter
+includes bounded `source_feedback` from one index snapshot. `observed` means
+the filter combination was seen at the replay clock; `not_observed` means it
+was not seen in a complete index; `unknown` means neither could be established
+(truncated or unusable index). An index at another clock yields `unknown`,
+`complete: false` and no sources, so sources first observed after the
+conversation clock never leak. The source list has at most eight entries,
+related sources first, and `complete: false` indicates a partial list. It
+covers only observations visible at the replay clock, not the home sensor
+inventory.
 
 Calls use the ordinary four-second tool timeout and repeat-call budget. Tool
 parameters allow at most 50 rows, ontology queries at most 8,000 characters, and
@@ -384,7 +400,7 @@ and continuation metadata where supported. Oversized bridge responses (over
 not an empty home; server warnings are limited to one per minute. Simulator
 validation errors report `invalid_arguments`. If the clock cannot be read, the
 prompt says the Home Simulator is unavailable instead of inventing a time.
-The server calls only `/clock` and the five fixed tool paths; it follows no
+The server calls only `/clock`, `/observations/latest` and the five fixed tool paths; it follows no
 redirects and exposes no coordinator, replay-advance or mutation capability.
 
 ### Read-only email (task 0072, mock-only)

@@ -1,6 +1,6 @@
 # 0100 Spec: Incremental latest readings and grounded sensor identifiers
 
-Status: ready
+Status: done
 Type: spec
 Triage: ready-for-agent
 Priority: high
@@ -204,3 +204,6 @@ Index behavior (implementation, observable through the endpoint):
   mismatched feedback withholds sources; truncation propagates on matches.
   The reviewer confirmed that `seq` is assigned in availability order, so
   cursor tailing cannot skip events.
+- 2026-11-25: Tickets 0101–0103 done. A truncated snapshot without a match
+  reports `filter_observation: "unknown"`; the live test checks the ontology
+  template. Unmeasured with Azure.
