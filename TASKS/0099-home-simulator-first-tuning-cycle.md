@@ -1,0 +1,41 @@
+# 0099 Implement the first Home Simulator tuning cycle
+
+Status: in progress
+Triage: ready-for-agent
+Priority: high
+Subsystem: assistant, evaluation
+Spec: [0098](0098-home-simulator-harness-tuning-spec.md)
+Depends on: none
+
+## Scope
+
+Execute the small iterative loop in spec 0098 using the existing workflow
+endpoint, Home Simulator integration, and developer audit. Start with the
+minimum local evaluation support needed for a bounded, inspectable run; use
+the prepared replay to define the ten questions and their answer rubrics.
+Keep this a single execution ticket rather than a framework-building phase.
+
+## Acceptance Criteria
+
+- Provide a small reproducible way to preflight and submit the ten questions
+  to production workflows with fresh sessions, finite deadlines, and a declared
+  question/repetition/model-call envelope. Default preparation is local-only;
+  Azure execution requires explicit per-invocation approval.
+- Preserve the replay state/time and selected Azure configuration for
+  comparisons. Reuse existing audit/report tooling and retain a compact
+  human-reviewable scoring table with audit references.
+- Obtain consent, measure the baseline, and diagnose observed failures before
+  changing harness behavior. Make one coherent evidence-backed change if the
+  baseline establishes an actionable failure; otherwise report that limitation.
+- Validate changed behavior through existing public-interface test seams and
+  applicable repository gates. Obtain fresh consent for candidate/confirmation
+  runs and review per-question outcomes without silently retrying failures.
+- Record consolidated measured findings in the evaluation index and link the
+  report from this ticket and spec 0098. Keep progress and approval boundaries
+  in Agent Notes.
+
+## Agent Notes
+
+- 2026-11-25: Started implementation. No Azure run is authorized. The existing
+  production-workflow test seam was explicitly confirmed in the design session;
+  evaluation scripts do not need tests under ADR 0006.

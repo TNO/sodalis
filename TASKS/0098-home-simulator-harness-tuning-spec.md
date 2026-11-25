@@ -1,0 +1,191 @@
+# 0098 Spec: Iterative Home Simulator tool-use tuning
+
+Status: in progress
+Type: spec
+Triage: ready-for-agent
+Priority: high
+Subsystem: assistant, evaluation
+Depends on: none
+
+## Problem Statement
+
+During Home Simulator conversations, the companion sometimes fails to retrieve
+available measurements or reports that sensors/data are unavailable. Incorrect
+tool arguments or discovery queries are suspected, but the current simulator
+tool path has no scored conversational baseline that establishes the causes or
+their frequency. A valid tool call can still search for the wrong thing or
+produce an unsupported conclusion.
+
+Developers need a small, understandable feedback loop to diagnose these
+failures and immediately start tuning the harness. Historical Neo4j-tool
+evaluations are not evidence about the current Home Simulator tools.
+
+## Solution
+
+Start an iterative tuning cycle against the existing production workflow and
+the selected Azure model. Establish a small simulator-grounded baseline, use
+the existing audit trail to diagnose a failure category, make one coherent
+harness improvement, and compare the results with explicit approval before
+every Azure evaluation invocation.
+
+Begin with 10 fixed questions and keep this phase at no more than 15 distinct
+questions. Optimize grounded task success rather than valid-call percentages
+alone. Keep scoring small, runs bounded, and each cycle reviewable. This spec
+can start immediately: it does not depend on completing another task, a broad
+evaluation framework, or a separate latency study.
+
+## User Stories
+
+1. As a developer, I want to tune only the tools used during Home Simulator runs, so that obsolete graph-tool behavior does not drive current changes.
+2. As a developer, I want a repeatable baseline before changing the harness, so that I can distinguish observed failures from suspected causes.
+3. As a developer, I want 10 understandable questions initially, so that I can inspect a full iteration quickly.
+4. As a developer, I want to add questions only for concrete coverage gaps and stop at 15, so that this phase stays small.
+5. As a developer, I want sensor-heavy coverage across all five Home Simulator tools, so that realistic discovery and retrieval are exercised together.
+6. As a developer, I want context and ontology discovery exercised within user questions, so that the benchmark rewards useful investigation rather than prescribed calls.
+7. As a developer, I want latest-reading, time-window, and pagination questions, so that incorrect searches over available observations become visible.
+8. As a developer, I want weather and agenda questions, so that tuning covers more than sensor retrieval.
+9. As a developer, I want ambiguous requests to produce grounded discovery or a focused clarification, so that the companion does not arbitrarily choose a sensor.
+10. As a developer, I want genuinely missing and empty-data cases, so that always returning a reading cannot pass the benchmark.
+11. As a developer, I want empty search results distinguished from proven absence, so that a bad search does not become a false claim about the home.
+12. As a developer, I want expectations grounded in the prepared replay, so that unavailable or historical observations are judged honestly.
+13. As a developer, I want production workflow evaluation without voice or desktop overhead, so that I measure the real tool-use harness without unrelated noise.
+14. As a developer, I want fresh conversation sessions and identical replay state/time across comparisons, so that carry-over and moving data do not explain improvements.
+15. As a developer, I want bridge/data readiness checked before evaluation, so that a broken environment does not masquerade as poor tool use.
+16. As a developer, I want mid-run infrastructure failures reported separately, so that operational failures remain visible.
+17. As a developer, I want to evaluate only the selected Azure model with fixed configuration, so that model changes do not confound harness comparisons.
+18. As a developer, I want explicit approval before every Azure invocation with its data and call envelope disclosed, so that I control what is sent and the scale of each run.
+19. As a developer, I want fast exploratory passes and repeated confirmation checkpoints, so that iteration is quick without treating one lucky pass as reliable.
+20. As a developer, I want to reuse existing audit records and offline reports, so that failures are diagnosable without another tracing system.
+21. As a reviewer, I want a small per-question outcome table with supporting audit references, so that I can understand what improved or regressed.
+22. As a reviewer, I want final-answer correctness scored separately from tool-call diagnostics, so that schema-valid but ineffective calls do not count as success.
+23. As a developer, I want finite deadlines and fast handling of hanging calls, so that a failed attempt cannot wait indefinitely.
+24. As a developer, I want provisional budgets adjustable with recorded evidence, so that initial safety limits do not become untested performance requirements.
+25. As a developer, I want one diagnosed failure category addressed per coherent change, so that comparisons explain why behavior changed.
+26. As a reviewer, I want regressing or inconclusive candidates rejected, so that apparent aggregate gains do not hide worse answers.
+27. As a maintainer, I want local regression checks for changed production behavior, so that tuning preserves existing contracts and safety boundaries.
+28. As a maintainer, I want consolidated measured findings separate from progress notes, so that later tuning starts from a clear account of evidence and limitations.
+
+## Implementation Decisions
+
+- **Current tool scope.** Tune `query_sensor_data`, `get_context`,
+  `query_ontology`, `query_weather`, and `get_agenda`, plus the harness behavior
+  around them. Preserve the underlying data-service contracts and the
+  avatar-role-only, read-only boundary governed by ADR 0007 and ADR 0009.
+  The Home Simulator supplies generated replay data; the Home Assistant
+  simulator is its separate, commandable counterpart in the simulated home.
+- **Immediate iteration.** Begin with the existing simulator integration and
+  audit facilities. Establish a baseline, classify a failure, make one small
+  coherent intervention, validate locally, obtain run consent, compare, and
+  review before selecting another intervention. Descriptions/schemas, discovery
+  guidance, validation feedback, and recovery are eligible changes. Do not
+  preselect a prompt-only fix or assume malformed arguments are the root cause.
+- **Question set.** Allocate six initial questions to sensor journeys, one to
+  weather, one to agenda, and two to genuinely missing/empty data. Exercise all
+  five tools across these journeys, including discovery, latest readings, time
+  windows, pagination, and ambiguity. Derive concrete questions and short
+  expected-outcome rubrics from the prepared replay; a requested reading need
+  not exist. Keep the questions fixed for comparisons.
+- **Production evaluation.** Submit questions through the existing
+  `POST /api/assistant/workflows` interface with real model-led tool selection,
+  production guidance, validation, and recovery. Each question uses a fresh
+  conversation session. Hold the prepared replay state/time and model settings
+  constant across baseline and candidate. The assistant cannot advance or
+  modify the replay; preparation remains an operator responsibility.
+- **Readiness.** Verify bridge/data reachability before evaluation and stop the
+  comparison on preflight failure. Distinguish readiness from whether a
+  particular question has observations: genuinely empty cases are valid
+  benchmark inputs. Report infrastructure failures during a run explicitly.
+- **Azure consent.** Use only the selected Azure model. Before every evaluation
+  invocation, inspect the selected providers and applicable configuration,
+  including environment overlays. Disclose question count, repetitions,
+  deployment/model, simulator data sent, and maximum task/model-call envelope;
+  wait for explicit consent. Authorization for this spec is not authorization
+  for Azure calls, reruns, sweeps, live tests, or confirmation repetitions.
+- **Run size.** Use one pass for exploratory diagnosis and three repetitions per
+  question at baseline/candidate confirmation checkpoints. Each Azure invocation
+  requires its own approval. These small repeated samples are stability checks,
+  not statistical proof.
+- **Audit reuse.** Inspect existing development-audit and offline audit-report
+  coverage before adding instrumentation. Reuse tool selection/dispatch,
+  arguments, relevant results/errors, recovery, final answers, durations, call
+  counts, and correlation evidence. Add only narrowly missing fields or a
+  compact scoring summary. Use generated simulator data, exclude credentials
+  and unrelated conversation history, and preserve existing audit safeguards.
+- **Small scoring table.** Record expected outcome, pass/fail, and relevant
+  diagnostic labels: tool selection, arguments, wrong discovery, omitted data
+  reading, recovery, evidence use, unsupported absence claims, infrastructure
+  failures, and budget exhaustion. Include audit references, call counts, and
+  duration; report raw counts and per-question changes as well as rates.
+  Accept any evidence-backed tool sequence. Use human-reviewable rubrics rather
+  than an LLM judge.
+- **Budgets.** Start from the existing 8-model-turn, 16-tool-call, 60-second
+  task caps and per-tool timeout/repeat controls. They are provisional safety
+  limits, not validated performance thresholds. Permit targeted additional
+  discovery/recovery within finite deadlines and fail promptly on hanging
+  calls. Record evidence-backed limit changes explicitly; do not attribute an
+  improvement caused by a larger budget solely to a prompt/tool change.
+- **Promotion and stopping.** Promote a candidate only when repeated task
+  success improves, no newly observed unsupported claims or regressions appear
+  on previously reliable questions, and declared limits are respected. Reject
+  or investigate inconclusive/regressing candidates. Stop each cycle for
+  evidence review instead of running unattended retry-until-pass optimization.
+
+## Testing Decisions
+
+The primary seam, already confirmed during the design interview, is the public
+workflow endpoint against a prepared Home Simulator replay and the real Azure
+model. It exercises the highest existing boundary for this feature: externally
+observable tool-use outcomes and final answers through the production harness,
+without voice or UI. No new evaluation-only production seam is required.
+
+- Judge grounded answers, clarifications, honest limitations, and bounded
+  failure behavior against simulator-backed rubrics. Do not assert an exact
+  investigative sequence or internal implementation structure.
+- Reuse existing workflow behavior tests, fake-bridge Home Simulator tool
+  tests, and audit/report checks as prior art for focused local regressions
+  when their corresponding production behavior changes. Scripted models and
+  fake bridges validate mechanics, not real-model task success.
+- Add only a few behavior tests for introduced or fixed production behavior.
+  Preserve the read-only capability boundary and unchanged non-simulator
+  behavior where shared harness changes affect it.
+- Evaluation/benchmark scripts themselves need no tests under ADR 0006.
+  Workspace-code changes still require `pnpm test`, `pnpm typecheck`, and
+  `pnpm build`; Python changes additionally require `pnpm test:python`.
+- Cloud/live checks never run in CI, self-skip without credentials, and require
+  explicit per-run consent when executed by the agent. Local/mock checks do
+  not require Azure consent and cannot substitute for measured Azure outcomes.
+
+## Out of Scope
+
+- Legacy Neo4j/SQLite tool tuning or treating its historical evaluations as
+  the current Home Simulator baseline.
+- Actions, memory, voice, desktop UX, or changes to underlying data-service
+  contracts, the Home Simulator project, or its read-only/avatar-role boundary.
+- Multiple models/providers, large question matrices, more than 15 questions
+  in this phase, a general evaluation platform, a new tracing system, or LLM
+  judging.
+- Automatic paid reruns, unapproved Azure invocations, unattended optimization,
+  or unbounded recovery.
+- Waiting for other harness roadmap tasks or a separate latency study before
+  starting this cycle.
+
+## Further Notes
+
+- This spec extracts the approved 2026-11-25 design from
+  [task 0067](0067-companion-harness.md). It is independently ready for iterative
+  work, with no task dependencies; runtime readiness and per-run consent still
+  apply. The selected Azure deployment must be verified before running, not
+  guessed from a template.
+- Use the terms in the [glossary](../GLOSSARY.md#simulated-home), and preserve
+  [ADR 0007](../docs/adr/0007-companion-harness.md) and
+  [ADR 0009](../docs/adr/0009-home-simulator-host-bridge.md).
+- Keep session progress in this spec's Agent Notes when work begins. Once
+  measurements exist, publish one simulator-tool-specific consolidated report
+  following the [evaluation conventions](../docs/evaluations/README.md), index
+  it there, and link it here. Keep setup/reproduction commands in the
+  development-stack guide. Do not create a speculative results report.
+- No baseline measurements, implementation changes, or Azure calls are claimed
+  by publication of this spec.
+- Implementation and the first reviewed tuning cycle are tracked together in
+  [0099](0099-home-simulator-first-tuning-cycle.md). This is an execution ticket,
+  not a prerequisite on another harness roadmap task.
