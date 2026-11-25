@@ -1175,14 +1175,28 @@ listener, and `stack:config` rejects a loopback `HOME_SIMULATOR_BRIDGE_HOST`.
 Set `HOME_SIMULATOR_BRIDGE_HOST` explicitly only for a custom network, and keep
 the host firewall restrictive. Wildcard and public IP bindings are rejected.
 
-The bridge exposes only `/health`, `/clock` and POST calls to the five read-only
-avatar tools (`query_sensor_data`, `get_context`, `query_ontology`,
+The bridge exposes only `/health`, `/clock`, `/observations/latest` and POST
+calls to the five read-only avatar tools (`query_sensor_data`, `get_context`, `query_ontology`,
 `query_weather`, `get_agenda`). Coordinator, batch, acknowledgement, claims and
 session tools are never exposed. The replay is read-only: dialogue cannot
 advance it or change the simulated home, and the companion's existing refusal to
 execute Home actions without confirmation is unchanged. If the avatar child
 exits, the bridge warns on stderr and responds with HTTP 503, and the companion
-reports the Home Simulator as unavailable rather than an empty home. See
+reports the Home Simulator as unavailable rather than an empty home.
+
+`GET /observations/latest` serves the bridge's in-memory **latest-reading
+index**: `{ simulationTime, readings, truncated }`, one event per
+(`sensor_uri`, `property`) with the greatest measurement timestamp (sequence
+breaks ties), payload unchanged plus `sequence`, sorted by sensor then property,
+at most 500 (`truncated: true` beyond). The index tails `query_sensor_data`
+with an `after_sequence` cursor bounded by the session clock, so history is
+read once per bridge lifetime and afterwards only events made visible by an
+advance; nothing is persisted, and a restarted bridge catches up once. A clock
+earlier than the index's rebuilds it. Catch-up starts in the background at
+bridge start and on every `/clock` request, without delaying or failing those.
+A request waits at most 2,500 ms, then returns 503 `catching_up` while catch-up
+continues; a malformed page or failed call returns 503 `unavailable`, keeping
+the progress of earlier validated pages. See
 [the server README](../apps/server/README.md#home-simulator-replay-tools) for
 the tool limits.
 
@@ -1198,7 +1212,8 @@ HOME_SIMULATOR_ROOT=/absolute/path/to/home_simulator pnpm vitest run scripts/hom
 
 It reuses or generates the scenario's dataset in the checkout's `output/`
 directory (about 20 seconds the first time), opens a replay session, starts the
-bridge on loopback, reads the clock and the five tools, advances once and stops
+bridge on loopback, reads the clock and the five tools (including the
+`query_ontology` sensor-identifier template), advances once and stops
 every process it started. Without `HOME_SIMULATOR_ROOT` it is skipped, as in
 `pnpm test` and CI.
 

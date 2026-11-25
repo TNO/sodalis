@@ -1,6 +1,6 @@
 # 0103 Document the latest-reading index
 
-Status: ready
+Status: done
 Triage: ready-for-agent
 Priority: medium
 Subsystem: documentation
@@ -27,3 +27,7 @@ Update directly related documentation for spec 0100:
 - Documentation matches implemented behavior; no measured result changes.
 
 ## Agent Notes
+
+- 2026-11-25: Documented the index in the stack guide, server README,
+  glossary and a follow-up note in the evaluation; indexed 0100–0103 in
+  `TASKS/README.md`. No measured result changed; no cloud call.

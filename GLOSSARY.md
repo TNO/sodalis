@@ -83,3 +83,6 @@ _Avoid_: Simulator (alone), simulator MCP
 **Replay session**:
 One run through a dataset of the Home Simulator, with its own clock and cursors, from which Sodalis reads only what the clock has reached.
 _Avoid_: Simulation run
+
+**Latest-reading index**:
+The host bridge's in-memory record of the latest reading per sensor and property in the replay session, complete up to the replay clock and caught up incrementally as the clock advances. It lists observed sources, not a declared device inventory.

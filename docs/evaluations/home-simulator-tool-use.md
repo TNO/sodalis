@@ -208,7 +208,10 @@ reported cloud measurements remain those of the accepted candidate above.
 ## Internal Home Simulator capability request
 
 Status: proposal only, retained inside Sodalis; no upstream issue was opened
-and no Home Simulator code or MCP tool was modified.
+and no Home Simulator code or MCP tool was modified. Native latest-per-source
+selection and the observed-source part of the catalogue are no longer needed
+after the [follow-up](#follow-up-latest-reading-index); a declared sensor
+inventory remains a possible request.
 
 **Motivation:** bounded host scanning makes current latest-reading requests
 work, but transferring an entire visible history locally is avoidable and
@@ -227,6 +230,19 @@ yield the true latest observation without shipping that history; a sensor
 with an empty historical window is not reported nonexistent; a wrong-case
 property returns actionable supported metadata; future observations remain
 hidden behind the replay clock.
+
+## Follow-up: latest-reading index
+
+[Spec 0100](../../TASKS/0100-home-simulator-latest-reading-index-spec.md)
+supersedes candidate 3's host-side scan. The host bridge keeps a
+latest-reading index, tailing `query_sensor_data` with an `after_sequence`
+cursor so history is read once per bridge lifetime, and `latest=true` and
+empty-lookup source feedback read one snapshot of it. Latest reads are no
+longer bounded by the scan cap, and source feedback lists observed sources at
+the conversation clock. Tool descriptions now direct the model to exact
+identifiers through an unfiltered latest call or a documented `query_ontology`
+template. The Home Simulator MCP contract is unchanged. This change is
+unmeasured with Azure; the results above remain those of candidate 3.
 
 ## Open items
 
