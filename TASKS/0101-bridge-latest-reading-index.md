@@ -1,6 +1,6 @@
 # 0101 Add the bridge's latest-reading index
 
-Status: ready
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: home-simulator bridge
@@ -26,3 +26,7 @@ warm-up at start and on `/clock`. Extend the fake MCP fixture as needed.
 - `pnpm test`, `pnpm typecheck`, `pnpm build` pass.
 
 ## Agent Notes
+- 2026-11-25: Implemented in `scripts/home-simulator/latest-readings.ts` and wired into
+  `bridge.ts`; fixture serves paged `sensorEvents` (`sensorPageSize`, `sensorDelayMs`).
+  Bridge tests cover selection, incremental catch-up, rebuild on an earlier clock,
+  malformed pages, `catching_up` and 405.
