@@ -207,3 +207,10 @@ Index behavior (implementation, observable through the endpoint):
 - 2026-11-25: Tickets 0101–0103 done. A truncated snapshot without a match
   reports `filter_observation: "unknown"`; the live test checks the ontology
   template. Unmeasured with Azure.
+- 2026-11-25: Final code review fixed two findings test-first: the index
+  could label readings folded for a newer clock with the older clock (now it
+  snapshots only when nothing beyond the complete clock is folded), and an
+  oversized unfiltered latest result now returns the whole readings that fit
+  with `truncated: true` instead of `incomplete`. The fake MCP fixture now
+  writes its state atomically, which removed a load-dependent bridge-test flake.
+  `pnpm test`, `pnpm typecheck` and `pnpm build` pass.

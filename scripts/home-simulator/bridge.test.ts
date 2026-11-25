@@ -181,7 +181,8 @@ it.each([
 });
 
 it("answers catching_up after 2,500 ms and completes a later request from the progress already made", async () => {
-  const bridge = await start({ sensorEvents: events.slice(0, 3), sensorPageSize: 1, sensorDelayMs: 1_000 });
+  // Pages are slow enough that warm-up from bridge start cannot finish within a loaded request's 2,500 ms wait.
+  const bridge = await start({ sensorEvents: events.slice(0, 3), sensorPageSize: 1, sensorDelayMs: 2_000 });
   const started = Date.now();
   expect(await latest(bridge.url)).toEqual({ status: 503, body: { error: "catching_up" } });
   expect(Date.now() - started).toBeGreaterThanOrEqual(2_400);
@@ -191,4 +192,4 @@ it("answers catching_up after 2,500 ms and completes a later request from the pr
   expect(next.body).toEqual({ simulationTime: "2025-02-15T09:30:00+00:00",
     readings: [withoutAvailability(events[2]), withoutAvailability(events[1])], truncated: false });
   expect(bridge.sensorCalls().map((call) => call.after_sequence)).toEqual([0, 1, 2]);
-}, 20_000);
+}, 30_000);

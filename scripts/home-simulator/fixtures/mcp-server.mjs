@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -10,7 +10,8 @@ const sessionId = argument("--session-id");
 mkdirSync(stateDir, { recursive: true });
 const file = resolve(stateDir, "fixture.json");
 const read = () => existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-const save = (state) => writeFileSync(file, JSON.stringify(state));
+// Atomic, because tests read the state while the bridge's background catch-up may still be writing it.
+const save = (state) => { writeFileSync(`${file}.next`, JSON.stringify(state)); renameSync(`${file}.next`, file); };
 if (role === "avatar" && !read().sessions?.[sessionId]) process.exit(2);
 
 // Batches come from `batchScript` in fixture.json: [{ events, pages, time, reason?, interaction? }].
