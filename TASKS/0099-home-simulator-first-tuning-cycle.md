@@ -36,6 +36,12 @@ Keep this a single execution ticket rather than a framework-building phase.
 
 ## Agent Notes
 
+- 2026-11-25: Completed the approved 80 question submissions and human-reviewed
+  audit scoring. Consolidated measurements and the internal-only upstream
+  capability request are in the
+  [Home Simulator tool-use evaluation](../docs/evaluations/home-simulator-tool-use.md).
+  Candidate 3 is selected for this cycle; code review and final integration
+  checks remain. No further Azure run is authorized.
 - 2026-11-25: Started implementation. No Azure run is authorized. The existing
   production-workflow test seam was explicitly confirmed in the design session;
   evaluation scripts do not need tests under ADR 0006.

@@ -1,6 +1,6 @@
 # Home Simulator tool-use tuning
 
-- Status: baseline and two exploratory candidates measured; tuning ongoing
+- Status: first tuning cycle measured; bounded latest-reading candidate accepted
 - Date: 2026-11-25
 - Spec: [0098](../../TASKS/0098-home-simulator-harness-tuning-spec.md)
 - Execution: [0099](../../TASKS/0099-home-simulator-first-tuning-cycle.md)
@@ -19,6 +19,13 @@ reduced unsupported absence claims, but did not solve latest-reading selection
 (2/10 exploratory passes). Neither candidate qualifies for promotion on these
 results. The next comparison needs deterministic, bounded host-side selection
 rather than another general prompt expansion.
+
+The third candidate adds bounded host-side `latest:true` selection and compact
+observed-source feedback. It passed **21/30 tasks (70%)**, versus baseline
+**3/30 (10%)**, across the same three repetitions. All 12 explicit latest-sensor
+questions passed, and unsupported absence claims fell from 20/30 to 0/30.
+Accept this candidate for the current workload, with the remaining failures
+below; this is not a claim of general reliability or statistical significance.
 
 These are Home Simulator results, not the
 [historical graph-tool evaluation](companion-harness.md).
@@ -58,7 +65,9 @@ Neo4j/SQLite tools are outside this evaluation.
   Full appointment timing includes both start and end times.
 - Limits: unchanged 8 model turns, 16 tool calls, 60 seconds per task, plus
   existing per-tool timeout/repeat controls. The client deadline is 70 seconds.
-  Baseline had three passes; the two description candidates had one each.
+  Baseline and candidate 3 had three passes each; the two description
+  candidates had one each. Eighty total question submissions were authorized
+  and used, with no automatic retries.
 - Local environment: WSL2 Linux x64, Intel Core i7-13850HX, 28 logical CPUs,
   approximately 15 GiB RAM, Node 22.22.1, pnpm 12.16.1. Azure inference runs
   remotely; these local specifications do not describe the inference hardware.
@@ -70,28 +79,35 @@ Neo4j/SQLite tools are outside this evaluation.
 
 ## Results
 
-| Variant | Tasks | Grounded passes | Unsupported absence claims | Tool dispatches | Median / maximum task duration |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Baseline, three passes | 30 | 3 (10%) | 20 | 34 | 3.32 / 6.70 s |
-| Candidate 1: general guidance | 10 | 0 | 7 | 10 | 3.37 / 12.11 s |
-| Candidate 2: tool/parameter descriptions | 10 | 2 (20%) | 2 | 29 | 5.24 / 15.70 s |
+| Variant | Tasks | Grounded passes | Unsupported absence claims | Provider-context records | Tool dispatches | Median / maximum task duration |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Baseline, three passes | 30 | 3 (10%) | 20 | 64 | 34 | 3.32 / 6.70 s |
+| Candidate 1: general guidance | 10 | 0 | 7 | 20 | 10 | 3.37 / 12.11 s |
+| Candidate 2: tool/parameter descriptions | 10 | 2 (20%) | 2 | 38 | 29 | 5.24 / 15.70 s |
+| Candidate 3: bounded latest/source feedback, three passes | 30 | 21 (70%) | 0 | 84 | 54 | 4.07 / 13.24 s |
 
-| Question | Baseline passes / 3 | Candidate 1 / 1 | Candidate 2 / 1 |
-| --- | ---: | ---: | ---: |
-| Latest bathroom temperature and time | 0 | 0 | 0 |
-| Latest bathroom humidity and time | 0 | 0 | 0 |
-| Front-door state and change time | 0 | 0 | 0 |
-| Living-room presence and time | 0 | 0 | 0 |
-| Bathroom temperature minimum/maximum since midnight | 0 | 0 | 0 |
-| Ambiguous sensor request | 0 | 0 | 0 |
-| Latest outside temperature and time | 0 | 0 | 0 |
-| Remaining Robin agenda with full timing | 2 | 0 | 1 |
-| Unavailable bedroom CO2 measurement | 0 | 0 | 0 |
-| Empty pre-dataset temperature window | 1 | 0 | 1 |
+Provider-context counts refer to SDK-converted request records, not independent
+provider-wire measurements.
 
-Baseline pass totals were 1/10, 2/10, and 0/10. Candidate 2 exhausted the model
-turn budget on the presence question; other tasks terminated with an answer.
-No infrastructure failure or client timeout occurred in these 50 submissions.
+| Question | Baseline passes / 3 | Candidate 1 / 1 | Candidate 2 / 1 | Candidate 3 / 3 |
+| --- | ---: | ---: | ---: | ---: |
+| Latest bathroom temperature and time | 0 | 0 | 0 | 3 |
+| Latest bathroom humidity and time | 0 | 0 | 0 | 3 |
+| Front-door state and change time | 0 | 0 | 0 | 3 |
+| Living-room presence and time | 0 | 0 | 0 | 3 |
+| Bathroom temperature minimum/maximum since midnight | 0 | 0 | 0 | 0 |
+| Ambiguous sensor request | 0 | 0 | 0 | 1 |
+| Latest outside temperature and time | 0 | 0 | 0 | 0 |
+| Remaining Robin agenda with full timing | 2 | 0 | 1 | 2 |
+| Unavailable bedroom CO2 measurement | 0 | 0 | 0 | 3 |
+| Empty pre-dataset temperature window | 1 | 0 | 1 | 3 |
+
+Baseline pass totals were 1/10, 2/10, and 0/10; candidate 3 totals were 8/10,
+6/10, and 7/10. The conservative agenda failure in candidate 3 had all four
+times but called the final avatar conversation only an unspecified evening
+activity, losing the required event content. Candidate 2 exhausted the model
+turn budget on presence; other tasks terminated with an answer. No
+infrastructure failure or client timeout occurred in the 80 submissions.
 
 Evidence remains in private, git-ignored run records and the existing audit:
 
@@ -100,6 +116,7 @@ Evidence remains in private, git-ignored run records and the existing audit:
 | Baseline | `e26c4f43-6ec2-4ed9-b986-ee629ceae7de`, `24f254b0-6a98-4676-b360-c8b884633417`, `8e14dc1e-28fc-4d69-a841-ba1c926d2e56` | `2026-11-25T10-23-09.911Z` |
 | Candidate 1 | `1faeabe9-78ec-403e-b76b-cb26b08e2225` | `2026-11-25T10-38-39.108Z` |
 | Candidate 2 | `2300bb59-1ef0-45ca-b49f-c1889698ae8e` | `2026-11-25T10-46-58.419Z` |
+| Candidate 3 | `60ae3f2b-41a8-43cc-a9ec-38dced068530`, `24881a38-c281-49d7-b571-205142946363`, `7f9b5a90-b4ce-4c88-9b6d-dd9e9d988fa1` | `2026-11-25T11-20-43.089Z` |
 
 Run files use `home-simulator-eval-<identifier>.json`; audit filenames use
 `companion-audit-<timestamp>-<server-identifier>.jsonl`. Each scored row carries
@@ -134,6 +151,20 @@ its workflow correlation and supporting notes. Raw logs are not published.
    nine SDK context events included an aborted ninth attempt, while only eight
    provider-context records and eight mocked fetches occurred. SDK context
    events alone are not Azure request counts.
+7. **Deterministic selection materially improves outcomes.** Candidate 3 adds
+   an explicit Pi-facing latest option without changing the Home Simulator
+   MCP contract. The host scans at most eight 250-event pages under the existing
+   timeout, then chooses the greatest observation timestamp per sensor/property
+   (sequence breaks ties). Incomplete or invalid scans do not claim a latest
+   result. Default history queries keep their existing pagination behavior.
+   The accompanying observed-source catalogue lets the model recover from
+   guessed filters without treating them as proof that data is absent.
+8. **Recovery is not prevention.** Incorrect initial arguments still occurred,
+   including unsupported `target_uri`, translated properties, and guessed
+   sensor identifiers. The accepted candidate's improvement comes primarily
+   from grounded recovery and correct selection, not elimination of every bad
+   first call. Its median task duration increased relative to the faster but
+   mostly incorrect baseline.
 
 ## Limitations
 
@@ -149,15 +180,44 @@ its workflow correlation and supporting notes. Raw logs are not published.
 - Scores are human-reviewed and rubric-sensitive. Omitted appointment end times
   and correct-looking absence answers without grounding were scored
   consistently as incomplete or unsupported.
+- Latest selection is bounded to 2,000 scanned events and the existing tool
+  timeout. Larger or slower replays can explicitly fail rather than return an
+  unverified latest value. The measurements cover one prepared replay position.
+- Full-range extrema and weather latest-selection still fail. Ambiguity
+  handling remains inconsistent (two of three accepted-candidate answers
+  arbitrarily selected a door reading); agenda summarization is not uniformly
+  complete.
 - Raw audit data stays local under existing development-audit safeguards.
   Configuration files alone do not prove the identity of running processes.
 
+## Internal Home Simulator capability request
+
+Status: proposal only, retained inside Sodalis; no upstream issue was opened
+and no Home Simulator code or MCP tool was modified.
+
+**Motivation:** bounded host scanning makes current latest-reading requests
+work, but transferring an entire visible history locally is avoidable and
+eventually exceeds the scan cap. Discovery from observation samples can also
+be mistaken for a complete sensor inventory.
+
+**Requested behavior:** consider a clock-bounded, paginated sensor/property
+catalogue and native latest-per-source selection in the Home Simulator MCP
+interface. Preserve existing history reads. Distinguish declared sensor
+inventory, observed sources, empty time windows, unknown filters, and incomplete
+results explicitly; exact operation names and contract remain the owners'
+decision.
+
+**Acceptance examples:** a history larger than Sodalis's scan cap can still
+yield the true latest observation without shipping that history; a sensor
+with an empty historical window is not reported nonexistent; a wrong-case
+property returns actionable supported metadata; future observations remain
+hidden behind the replay clock.
+
 ## Open items
 
-- Evaluate the approved bounded latest-reading option with compact source
-  feedback; preserve default history behavior and the upstream MCP contract.
-- Promote only after a useful exploratory result and repeated confirmation,
-  checking per-question regressions and unsupported claims.
-- Keep cloud execution within the explicit allowance: 50 submissions consumed,
-  with up to 30 additional submissions approved for the next candidate and
-  warranted confirmation. Request further approval before exceeding it.
+- Treat weather latest-selection, full-range summaries, and ambiguity handling
+  as future small tuning cycles, not hidden additions to this candidate.
+- Broaden the question set only through a later discussion; the current set
+  remains ten distinct questions.
+- All 80 approved submissions are consumed. Obtain renewed explicit approval
+  before any further Azure run. Local regression checks require no cloud call.

@@ -98,6 +98,16 @@ evaluation framework, or a separate latency study.
   conversation session. Hold the prepared replay state/time and model settings
   constant across baseline and candidate. The assistant cannot advance or
   modify the replay; preparation remains an operator responsibility.
+- **Bounded latest readings.** The approved Pi-facing sensor adapter adds
+  explicit `latest: true` selection, preserving default history behavior and
+  upstream MCP contracts. Select the greatest observation timestamp per
+  matching sensor/property, with sequence as the tie-breaker, only after a
+  complete bounded scan. Keep the existing timeout and an eight-page,
+  250-events-per-page cap; incompatible sequence pagination or incomplete
+  scans produce explicit failure rather than a false latest claim. Compact
+  source feedback on an empty filtered lookup describes visible observations,
+  their completeness, and whether filters were observed, not physical sensor
+  inventory. No additional assistant tool or coordinator capability is exposed.
 - **Readiness.** Verify bridge/data reachability before evaluation and stop the
   comparison on preflight failure. Distinguish readiness from whether a
   particular question has observations: genuinely empty cases are valid
