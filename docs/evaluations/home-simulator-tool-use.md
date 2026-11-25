@@ -17,7 +17,7 @@ A general discovery/pagination addendum did not help (0/10 full task passes)
 and was removed. Tool and parameter descriptions improved some recovery and
 reduced unsupported absence claims, but did not solve latest-reading selection
 (2/10 exploratory passes). Neither candidate qualifies for promotion on these
-results. The next comparison needs deterministic, bounded host-side selection
+results. These failures motivated deterministic, bounded host-side selection
 rather than another general prompt expansion.
 
 The third candidate adds bounded host-side `latest:true` selection and compact
@@ -165,6 +165,21 @@ its workflow correlation and supporting notes. Raw logs are not published.
    from grounded recovery and correct selection, not elimination of every bad
    first call. Its median task duration increased relative to the faster but
    mostly incorrect baseline.
+
+## Local validation and final review
+
+Focused simulator behavior tests and the full `pnpm test`, `pnpm typecheck`,
+and `pnpm build` gates passed after the production changes and final review fix.
+
+Review found that appended source feedback could exceed the 16,000-character
+JSON response cap when source identifiers needed substantial JSON escaping.
+Both history and latest paths now omit whole catalogue entries until the
+combined response fits, retaining the lookup status and marking omitted-source
+feedback incomplete with an unknown filter observation. A failing-then-passing
+fake-bridge regression covers both paths without cutting identifiers into
+plausible but incorrect values. Feedback that already fits is unchanged.
+This local bound hardening required no additional Azure submission; the
+reported cloud measurements remain those of the accepted candidate above.
 
 ## Limitations
 

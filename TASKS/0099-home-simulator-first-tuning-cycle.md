@@ -1,6 +1,6 @@
 # 0099 Implement the first Home Simulator tuning cycle
 
-Status: in progress
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant, evaluation
@@ -40,8 +40,12 @@ Keep this a single execution ticket rather than a framework-building phase.
   audit scoring. Consolidated measurements and the internal-only upstream
   capability request are in the
   [Home Simulator tool-use evaluation](../docs/evaluations/home-simulator-tool-use.md).
-  Candidate 3 is selected for this cycle; code review and final integration
-  checks remain. No further Azure run is authorized.
+  Candidate 3 is selected for this cycle. Final review identified a response-size
+  edge case; a fresh implementer fixed it with a failing-then-passing regression
+  covering both history and latest paths. `pnpm test`, `pnpm typecheck`, and
+  `pnpm build` passed after the fix, which was merged into the integration
+  branch. Review is complete. No further Azure run is authorized or was needed
+  for this local response-bound fix.
 - 2026-11-25: Started implementation. No Azure run is authorized. The existing
   production-workflow test seam was explicitly confirmed in the design session;
   evaluation scripts do not need tests under ADR 0006.

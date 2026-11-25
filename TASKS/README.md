@@ -218,5 +218,5 @@ These are historical tasks, not ready-to-run backlog or completed features:
 - [x] [0095 Add the replay advance script](0095-home-simulator-advance-script.md) *(needs 0094)*
 - [x] [0096 Add the Home Simulator assistant tools and simulated now](0096-home-simulator-assistant-tools.md) *(spec 0092; parallel to 0093)*
 - [x] [0097 Document the Home Simulator path, add the live test, accept ADR 0009](0097-home-simulator-documentation-and-live-test.md) *(needs 0093–0096)*
-- [ ] [0098 Spec: Iterative Home Simulator tool-use tuning](0098-home-simulator-harness-tuning-spec.md) *(ready-for-agent; no task dependencies; per-run Azure consent required)*
-- [ ] [0099 Implement the first Home Simulator tuning cycle](0099-home-simulator-first-tuning-cycle.md) *(spec 0098; no task dependencies; in progress)*
+- [x] [0098 Spec: Iterative Home Simulator tool-use tuning](0098-home-simulator-harness-tuning-spec.md) *(first cycle complete; no task dependencies; further Azure runs require consent)*
+- [x] [0099 Implement the first Home Simulator tuning cycle](0099-home-simulator-first-tuning-cycle.md) *(spec 0098; 3/30 to 21/30 grounded passes; reviewed and validated)*

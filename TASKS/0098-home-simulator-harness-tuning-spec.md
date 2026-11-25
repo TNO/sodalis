@@ -1,6 +1,6 @@
 # 0098 Spec: Iterative Home Simulator tool-use tuning
 
-Status: in progress
+Status: done
 Type: spec
 Triage: ready-for-agent
 Priority: high
@@ -208,3 +208,7 @@ without voice or UI. No new evaluation-only production seam is required.
   not a prerequisite on another harness roadmap task.
 - Measured findings are consolidated in the
   [Home Simulator tool-use evaluation](../docs/evaluations/home-simulator-tool-use.md).
+- The first cycle is complete: grounded success improved from 3/30 to 21/30,
+  final review findings were fixed, and local test, typecheck, and build gates
+  passed. Further tuning remains iterative work under fresh cloud consent;
+  all 80 authorized question submissions have been used.
