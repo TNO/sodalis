@@ -196,3 +196,5 @@ without voice or UI. No new evaluation-only production seam is required.
 - Implementation and the first reviewed tuning cycle are tracked together in
   [0099](0099-home-simulator-first-tuning-cycle.md). This is an execution ticket,
   not a prerequisite on another harness roadmap task.
+- Measured findings are consolidated in the
+  [Home Simulator tool-use evaluation](../docs/evaluations/home-simulator-tool-use.md).
