@@ -148,6 +148,30 @@ describe("Home Simulator assistant tools", () => {
     }
   });
 
+  it("lists the whole readings that fit when an unfiltered latest snapshot exceeds result bounds", async () => {
+    const h = await setup();
+    const readings = Array.from({ length: 45 }, (_, index) =>
+      reading(`https://example.org/home/sensor-${String(index).padStart(2, "0")}`,
+        `https://example.org/home/room-${index}`, "Temperature", { note: "n".repeat(300) }));
+    h.replies.set("/observations/latest", { body: snapshot(readings) });
+    const result = await call(h.tools, "query_sensor_data", { latest: true });
+    expect(result).toMatchObject({ status: "ok", truncated: true, has_more: false, selection: "latest_per_sensor_property" });
+    const events = result.events as Record<string, unknown>[];
+    expect(events.length).toBeGreaterThan(10);
+    expect(events.length).toBeLessThan(readings.length);
+    expect(events).toEqual(readings.slice(0, events.length));
+  });
+
+  it("omits a latest reading whose fields the result bounds would cut", async () => {
+    const h = await setup();
+    const whole = reading("sensor-a", "room-a", "Temperature");
+    h.replies.set("/observations/latest", { body: snapshot([
+      whole, reading("sensor-b", "room-b", "Temperature", { note: "x".repeat(2_000) }),
+    ]) });
+    expect(await call(h.tools, "query_sensor_data", { latest: true }))
+      .toMatchObject({ status: "ok", events: [whole], truncated: true });
+  });
+
   it("does not claim latest when the selected readings exceed result bounds", async () => {
     const h = await setup();
     h.replies.set("/observations/latest", { body: snapshot([reading("sensor-a", "room-a", "Temperature", { note: "x".repeat(2_000) })]) });
