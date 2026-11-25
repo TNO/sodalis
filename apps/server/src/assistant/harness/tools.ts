@@ -223,7 +223,10 @@ export function createToolRunner(budget: ToolBudget) {
         throw new Error("The tool failed unexpectedly; the lookup could not be completed.", { cause: error });
       }
     }
-    previous.set(key, result);
+    // A retryable result asks the model to repeat the identical call, so it must reach the source again.
+    if (!(typeof result === "object" && result !== null && (result as { retryable?: unknown }).retryable === true)) {
+      previous.set(key, result);
+    }
     return jsonResult(result);
   };
 }

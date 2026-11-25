@@ -11,6 +11,7 @@ export async function fakeHomeSimulator() {
       events: [{ sequence: 1088, timestamp: "2025-02-15T09:00:00+01:00", property: "DoorOpen", value: true }],
       has_more: false, next_after_sequence: 1088, through: SIMULATION_TIME, clock: "received_at",
     } }],
+    ["/observations/latest", { body: { simulationTime: SIMULATION_TIME, readings: [], truncated: false } }],
   ]);
   const server = createServer(async (request, response) => {
     let body = "";
