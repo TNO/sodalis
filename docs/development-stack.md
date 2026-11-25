@@ -1202,6 +1202,68 @@ bridge on loopback, reads the clock and the five tools, advances once and stops
 every process it started. Without `HOME_SIMULATOR_ROOT` it is skipped, as in
 `pnpm test` and CI.
 
+### Home Simulator workflow evaluation
+
+The local-only `pnpm home-simulator:eval` plan reads `.env`, the optional
+`--env` overlay, the replay handoff, and a JSON manifest with `datasetId`,
+`scenario`, `replayTime`, and a `questions` array of exactly 10 objects with
+unique `id`, `category`, `question`, and `rubric` strings. The committed
+`scripts/home-simulator/questions-avatar-support.json` is grounded in the
+synthetic dataset and replay time recorded in that file. Rubrics stay local:
+only the question is submitted to the workflow. Do not advance the replay
+during a comparison. No speech APIs are involved.
+
+To run a dedicated AI service without restarting the shared stack, verify the
+selected `.env` first, then in a separate terminal run (choose an unused port):
+
+```sh
+env -i PATH="$PATH" HOME="$HOME" HOST=127.0.0.1 PORT=3002 \
+  HOME_SIMULATOR_BRIDGE_URL=http://172.19.0.1:8095 \
+  node --env-file=.env --import tsx apps/server/src/assistant/main.ts
+```
+
+For an overlay add `--env-file=.env.azure` immediately after `--env-file=.env`;
+use the same overlay for the plan. This starts only the AI service, not speech
+or the bridge, and creates the provider without submitting a question. Confirm
+that the selected `.env` enables Pi and audit, disables memory and email, and
+selects the intended LLM. Stop only the AI process you started when finished.
+
+```sh
+pnpm home-simulator:eval --manifest scripts/home-simulator/questions-avatar-support.json \
+  --bridge http://<local-bridge-ip>:8095 --workflow http://127.0.0.1:3002 \
+  --clock <exact-bridge-clock> --repetitions 1
+```
+
+The plan prints the questions, replay identifiers, selected provider,
+deployment, reasoning effort, configuration fingerprint and task/model-call
+envelope; it makes no network requests. Inspect the active stack separately:
+the selected files and handoff do **not** prove which configuration or replay
+the running processes use. Verify their identity and settings, audit enablement,
+and data readiness. Obtain explicit consent for every Azure invocation,
+including the disclosed data and envelope, before repeating the same command
+with `--execute --approve <plan-digest>`. Use `--repetitions 3` for a
+confirmation checkpoint; each invocation permits at most 30 submissions.
+This does not enforce a cross-run spending budget: maintain that separately.
+Execution probes bridge health, clock and context and stops on infrastructure
+failure or clock drift. It also checks AI readiness and workflow mode; these
+checks do not establish which provider or bridge the AI actually uses.
+The source fingerprint identifies the evaluator checkout, not a separately
+started AI process. Each request uses a fresh session; there are no retries.
+The private run file in `logs/` records the submission before each request,
+including uncertain submissions if a connection fails.
+
+After the run, identify the corresponding private audit JSONL and generate the
+existing offline report with `pnpm audit:report logs/<audit>.jsonl`. Then run
+`pnpm home-simulator:eval --review logs/<run>.json --audit logs/<audit>.jsonl`.
+If the AI runs from another worktree, copy its audit JSONL into this worktree's
+private `logs/` first and keep it mode 0600; remove copies when no longer needed.
+Review each rubric against the answer and linked audit workflow, and fill
+`pass`, diagnostic `labels`, and `notes` in the run file; `null` is unscored,
+not failure or success. Model and tool counts come from available audit events;
+missing/partial audit records are not proof of zero calls. Preserve these files
+privately, compare per-question outcomes and raw counts, and publish only
+appropriately reviewed, consolidated findings.
+
 ### Companion workflow against the test graph
 
 The read-only Pi companion workflow (task 0067) is embedded in the existing

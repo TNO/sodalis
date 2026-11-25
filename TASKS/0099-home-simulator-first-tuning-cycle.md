@@ -39,3 +39,8 @@ Keep this a single execution ticket rather than a framework-building phase.
 - 2026-11-25: Started implementation. No Azure run is authorized. The existing
   production-workflow test seam was explicitly confirmed in the design session;
   evaluation scripts do not need tests under ADR 0006.
+- 2026-11-25: Added local plan/execution support for a ten-question manifest,
+  private per-submission records, audit correlation and manual scoring. Replay
+  and active stack identity still require operator verification. Infrastructure
+  readiness is not a measured baseline; the Azure cycle and evidence-backed
+  tuning remain pending a separately approved invocation.
