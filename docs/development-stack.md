@@ -1259,8 +1259,9 @@ If the AI runs from another worktree, copy its audit JSONL into this worktree's
 private `logs/` first and keep it mode 0600; remove copies when no longer needed.
 Review each rubric against the answer and linked audit workflow, and fill
 `pass`, diagnostic `labels`, and `notes` in the run file; `null` is unscored,
-not failure or success. Model and tool counts come from available audit events;
-missing/partial audit records are not proof of zero calls. Preserve these files
+not failure or success. `modelCalls` counts SDK-converted provider-context
+records, not wire requests; tool counts come from dispatched audit events.
+Missing/partial audit records are not proof of zero calls. Preserve these files
 privately, compare per-question outcomes and raw counts, and publish only
 appropriately reviewed, consolidated findings.
 

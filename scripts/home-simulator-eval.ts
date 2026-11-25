@@ -11,7 +11,7 @@ import { readSessionHandoff } from "./home-simulator/session.js";
 type Question = { id: string; category: string; question: string; rubric: string };
 type Row = {
   id: string; repetition: number; workflowId: string; sessionId: string;
-  outcome: string; durationMs?: number; answer?: string; modelCalls?: number; toolCalls?: number;
+  outcome: string; durationMs?: number; answer?: string; modelCalls?: number; modelCallsBoundary?: string; toolCalls?: number;
   audit?: string; pass: boolean | null; labels: string[]; notes: string;
 };
 type Run = { plan: Record<string, unknown>; submissions: number; rows: Row[]; stopped?: string };
@@ -179,8 +179,12 @@ the running AI and bridge match it. Results and audits stay private in logs/.`);
       const events = parsed.events.filter((event) => event.workflowId === row.workflowId);
       row.audit = `${auditPath}#workflow=${row.workflowId}`;
       const complete = events.some((event) => event.event === "workflow.terminal");
-      if (events.some((event) => event.event === "model.request.context")) {
-        row.modelCalls = events.filter((event) => event.event === "model.request.context").length;
+      delete row.modelCalls;
+      delete row.modelCallsBoundary;
+      delete row.toolCalls;
+      if (events.some((event) => event.event === "model.request.provider_context")) {
+        row.modelCalls = events.filter((event) => event.event === "model.request.provider_context").length;
+        row.modelCallsBoundary = "SDK-converted provider request context, not wire";
       }
       if (complete) {
         row.toolCalls = events.filter((event) => event.event === "tool.dispatched").length;
@@ -190,7 +194,7 @@ the running AI and bridge match it. Results and audits stay private in logs/.`);
     }
     await writeFile(runPath, `${JSON.stringify(run, null, 2)}\n`, { mode: 0o600 });
     console.log("Review rubrics and audit evidence; fill pass, labels and notes in", runPath);
-    console.log("| Question | Rep | Outcome | Pass | Model / tool calls | Duration ms | Audit workflow |");
+    console.log("| Question | Rep | Outcome | Pass | SDK provider contexts / tool calls | Duration ms | Audit workflow |");
     console.log("| --- | --- | --- | --- | --- | --- | --- |");
     for (const row of run.rows) {
       console.log(`| ${row.id} | ${row.repetition} | ${row.outcome} | ${row.pass ?? "pending"} | ${row.modelCalls ?? "?"} / ${row.toolCalls ?? "?"} | ${row.durationMs ?? "?"} | ${row.workflowId} |`);
