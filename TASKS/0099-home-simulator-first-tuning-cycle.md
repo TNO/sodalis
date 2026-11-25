@@ -44,3 +44,10 @@ Keep this a single execution ticket rather than a framework-building phase.
   and active stack identity still require operator verification. Infrastructure
   readiness is not a measured baseline; the Azure cycle and evidence-backed
   tuning remain pending a separately approved invocation.
+- 2026-11-25: The operator reviewed an exploratory ten-question baseline:
+  nine failures and one agenda pass. Audit traces showed guessed sensor filters,
+  false absence after empty or invalid lookups, an arbitrary sensor choice, and
+  an oldest weather row presented as latest. Added simulator-only discovery and
+  evidence-interpretation guidance without changing budgets or tool contracts.
+  Its effect is unmeasured pending separately approved candidate comparison;
+  scripted local models cannot establish real-model compliance.

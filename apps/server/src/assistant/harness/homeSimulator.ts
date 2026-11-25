@@ -244,5 +244,9 @@ export function homeSimulatorGuidance(simulationTime: string | undefined): strin
         timeZone: "Europe/Amsterdam", dateStyle: "full", timeStyle: "long",
       }).format(new Date(simulationTime))}. Judge freshness (latest, stale) against this replay clock, not today's date.`
     : "The Home Simulator is unavailable: the replay clock could not be read. Say so plainly; do not invent a simulated now.";
-  return `${time} The Home Simulator replay is read-only; dialogue cannot change the simulated home or advance the replay. Existing Home action confirmation requirements remain unchanged.`;
+  return `${time} The Home Simulator replay is read-only; dialogue cannot change the simulated home or advance the replay. Existing Home action confirmation requirements remain unchanged.
+
+For sensor questions, discover relevant sources and measurements using context, ontology or unfiltered sensor observations before filtering. Copy entity and sensor URIs and property names exactly from returned evidence; do not guess them or change their case. An invalid argument or empty filtered result only describes that attempted lookup, not the absence of the room, sensor or measurement. Use another supported discovery or broader lookup when it can resolve the uncertainty; otherwise explain the limitation without claiming absence.
+
+Sensor and weather observations are oldest first. A first row or incomplete page is not necessarily the latest; follow continuation information when needed and feasible, or say the evidence is incomplete rather than claim a latest value or complete range. For an ambiguous sensor request, clarify which measurement is wanted rather than silently selecting one.`;
 }
