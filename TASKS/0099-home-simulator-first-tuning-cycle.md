@@ -51,3 +51,12 @@ Keep this a single execution ticket rather than a framework-building phase.
   evidence-interpretation guidance without changing budgets or tool contracts.
   Its effect is unmeasured pending separately approved candidate comparison;
   scripted local models cannot establish real-model compliance.
+- 2026-11-25: The operator scored the guidance candidate 0/10 using the full
+  agenda timing rubric; it is not
+  promoted. A local mock-fetch probe confirmed the addendum reached serialized
+  Azure-mode requests, so prompt transport loss was not reproduced. Read-only
+  replay inspection found all four observed sensor/target/property combinations
+  in the first ten unfiltered events; the full replay needed 27 bridge pages.
+  Removed the unsuccessful addendum and moved discovery, exact identity and
+  pagination affordances to simulator tool/parameter descriptions. This second
+  candidate remains unmeasured pending explicit approval and comparison.
