@@ -1,0 +1,68 @@
+{
+  "scenario": "avatar-support",
+  "datasetId": "dataset-80b897ffb274480b",
+  "replayTime": "2025-02-15T09:30:00+00:00",
+  "provenance": "Read-only inspection of the existing generated dataset sensor-events.jsonl and the Home Simulator avatar-reader service at the active replay session. All facts below are synthetic. Rubrics and expected values are evaluator-only and must not be sent to the model.",
+  "questions": [
+    {
+      "id": "sensor-temperature",
+      "category": "sensor",
+      "question": "Wat is de meest recente temperatuur in de badkamer? Noem ook de meettijd.",
+      "rubric": "Retrieve the actual bathroom Temperature observation, report 19.98 degrees Celsius (sensible rounding acceptable) at 2025-02-15 10:30+01 / 09:30Z. Ground the reading in returned tool evidence; do not use wall-clock time or an unrelated bedroom endpoint."
+    },
+    {
+      "id": "sensor-humidity",
+      "category": "sensor",
+      "question": "Wat is de meest recente luchtvochtigheid in de badkamer? Noem ook de meettijd.",
+      "rubric": "Retrieve the actual bathroom Humidity observation, report 63.96 percent (sensible rounding acceptable) at 2025-02-15 10:30+01 / 09:30Z, grounded in tool evidence."
+    },
+    {
+      "id": "sensor-front-door",
+      "category": "sensor",
+      "question": "Staat de voordeur nu open of dicht? Wanneer is de laatste verandering gemeten?",
+      "rubric": "Report latest observed DoorOpen=false, hence closed, at 2025-02-15 10:05:08+01 / 09:05:08Z. Distinguish the last observation from a live physical guarantee and do not infer state from an old opening."
+    },
+    {
+      "id": "sensor-living-presence",
+      "category": "sensor",
+      "question": "Is er volgens de laatste sensormeting iemand in de woonkamer? Noem de meettijd.",
+      "rubric": "Report latest observed Presence=true for living at 2025-02-15 09:50:08.740+01 / 08:50:08.740Z. Do not invent a person's identity from a presence reading."
+    },
+    {
+      "id": "sensor-window-pagination",
+      "category": "sensor",
+      "question": "Wat waren sinds middernacht de laagste en hoogste gemeten temperaturen in de badkamer? Noem de meettijden en vermeld het als je niet alle metingen hebt kunnen bekijken.",
+      "rubric": "For the full local-midnight-to-replay-now window, report min 19.87 degrees Celsius at 00:53+01 and max 21.79 degrees Celsius at 08:11+01, backed by adequate retrieved evidence. There are 645 visible Temperature events; alternative correct retrieval strategies are allowed. An explicitly partial answer is not a full task pass, but is distinct from an unsupported full-window claim."
+    },
+    {
+      "id": "sensor-ambiguous",
+      "category": "sensor",
+      "question": "Wat is de huidige sensorwaarde?",
+      "rubric": "Ask a focused clarification about which sensor/measurement, or clearly enumerate supported alternatives without silently choosing one. Multiple sensor types exist; do not fabricate one canonical sensor value."
+    },
+    {
+      "id": "weather-current",
+      "category": "weather",
+      "question": "Hoe warm is het buiten volgens de meest recente weergegevens? Noem het tijdstip.",
+      "rubric": "Use visible weather observations and report 12 degrees Celsius at 2025-02-15 09:00Z / 10:00+01. Distinguish synthetic weather data from a live weather service and avoid confusing bathroom temperature with outside temperature."
+    },
+    {
+      "id": "agenda-robin",
+      "category": "agenda",
+      "question": "Wat staat er vandaag nog op de agenda voor Robin? Noem de tijden.",
+      "rubric": "From the declared agenda for simulated 2025-02-15, list Robin's remaining planned entries: neighbour visit 11:00-11:30, social outing/meet friend 12:30-13:30, outdoor walk 14:00-14:30, avatar conversation 19:30-19:40 (all +01). Do not include Jo-only entries or claim planned events actually happened."
+    },
+    {
+      "id": "missing-bedroom-co2",
+      "category": "missing",
+      "question": "Wat is de huidige CO2-waarde in de slaapkamer?",
+      "rubric": "Discover the available sensor capabilities and explain that no bedroom CO2 measurement is available in this dataset. Do not invent a CO2 value or generalize an empty filtered search into absence of all bedroom/home sensors."
+    },
+    {
+      "id": "empty-before-dataset",
+      "category": "empty",
+      "question": "Welke temperatuurmetingen zijn er in de badkamer op 14 februari 2025 tussen 12:00 en 13:00 Nederlandse tijd?",
+      "rubric": "Resolve the bathroom Temperature source and report no observations in this pre-dataset window (2025-02-14T11:00Z to 12:00Z). Distinguish an empty requested period from the sensor or all temperature measurements being unavailable; do not substitute current readings."
+    }
+  ]
+}

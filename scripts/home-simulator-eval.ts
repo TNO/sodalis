@@ -1,0 +1,256 @@
+import { createHash, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFile, writeFile, mkdir, lstat } from "node:fs/promises";
+import { networkInterfaces } from "node:os";
+import { dirname, resolve } from "node:path";
+import { parseArgs, parseEnv } from "node:util";
+import { parseCompanionAuditJsonl } from "../apps/server/src/assistant/harness/auditReport.js";
+import { sanitizeCompanionAuditRecord } from "../apps/server/src/assistant/harness/audit.js";
+import { readSessionHandoff } from "./home-simulator/session.js";
+
+type Question = { id: string; category: string; question: string; rubric: string };
+type Row = {
+  id: string; repetition: number; workflowId: string; sessionId: string;
+  outcome: string; durationMs?: number; answer?: string; modelCalls?: number; toolCalls?: number;
+  audit?: string; pass: boolean | null; labels: string[]; notes: string;
+};
+type Run = { plan: Record<string, unknown>; submissions: number; rows: Row[]; stopped?: string };
+const root = resolve(import.meta.dirname, "..");
+const logs = resolve(root, "logs");
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const object = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function localOrigin(input: string): string {
+  const url = new URL(input);
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const addresses = Object.values(networkInterfaces()).flatMap((entries) => entries?.map((entry) => entry.address) ?? []);
+  if (url.protocol !== "http:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash ||
+      !["127.0.0.1", "::1", ...addresses].includes(host)) {
+    throw new Error("Endpoints must be plain HTTP origins on a local interface, without credentials or paths.");
+  }
+  return url.origin;
+}
+
+function questions(value: unknown): Question[] {
+  if (!Array.isArray(value) || value.length !== 10) throw new Error("Manifest must contain exactly 10 questions.");
+  const result = value.map((item): Question => {
+    if (!object(item) || !["id", "category", "question", "rubric"].every((key) =>
+      typeof item[key] === "string" && (item[key] as string).trim().length > 0) ||
+      typeof item.question !== "string" || item.question.length > 12_000 ||
+      typeof item.id !== "string" || !/^[a-zA-Z0-9._-]{1,64}$/.test(item.id)) {
+      throw new Error("Each question needs a safe id, category, bounded question and rubric.");
+    }
+    return { id: item.id, category: String(item.category), question: item.question, rubric: String(item.rubric) };
+  });
+  if (new Set(result.map((item) => item.id)).size !== 10) throw new Error("Question ids must be unique.");
+  return result;
+}
+
+async function jsonRequest(origin: string, path: string, init: RequestInit = {}): Promise<unknown> {
+  const response = await fetch(origin + path, { ...init, redirect: "error", signal: AbortSignal.timeout(5_000) });
+  if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+  const text = await response.text();
+  if (text.length > 1_048_576) throw new Error(`${path}: response too large`);
+  return JSON.parse(text) as unknown;
+}
+
+async function readiness(bridge: string, expectedClock: string): Promise<void> {
+  const health = await jsonRequest(bridge, "/health");
+  const clock = await jsonRequest(bridge, "/clock");
+  const context = await jsonRequest(bridge, "/tools/get_context", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ limit: 1 }),
+  });
+  if (!object(health) || health.ok !== true || !object(clock) || clock.simulationTime !== expectedClock ||
+      !object(context) || !Array.isArray(context.entities) || context.entities.length === 0 ||
+      typeof context.has_more !== "boolean") {
+    throw new Error("Bridge readiness, replay clock, or context data check failed.");
+  }
+}
+
+async function workflowReadiness(origin: string): Promise<void> {
+  const ready = await jsonRequest(origin, "/readyz");
+  const config = await jsonRequest(origin, "/api/assistant/config");
+  if (!object(ready) || ready.status !== "ready" || !object(config) || config.mode !== "workflow") {
+    throw new Error("AI is not ready in workflow mode.");
+  }
+}
+
+async function submit(origin: string, row: Row, question: string): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 70_000);
+  const started = Date.now();
+  try {
+    const response = await fetch(`${origin}/api/assistant/workflows`, {
+      method: "POST", headers: { "content-type": "application/json" }, redirect: "error", signal: controller.signal,
+      body: JSON.stringify({ sessionId: row.sessionId, workflowId: row.workflowId, inputId: randomUUID(),
+        messages: [{ role: "user", content: question }] }),
+    });
+    if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
+      throw new Error(`Workflow HTTP ${response.status} or invalid stream`);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        text += decoder.decode(chunk.value, { stream: true });
+        if (text.length > 1_048_576) throw new Error("Workflow stream too large");
+      }
+      text += decoder.decode();
+    } finally { reader.releaseLock(); }
+    const events: unknown[] = text.split(/\r?\n/).filter((line) => line.startsWith("data: "))
+      .map((line) => JSON.parse(line.slice(6)) as unknown);
+    const terminal = events.find((event) => object(event) && ["answer", "failed", "cancelled"].includes(String(event.type)));
+    if (!object(terminal) || terminal.workflowId !== row.workflowId) throw new Error("Missing workflow terminal event");
+    row.outcome = terminal.type === "failed" ? `failed:${String(terminal.code)}` : String(terminal.type);
+    if (typeof terminal.text === "string") row.answer = String(sanitizeCompanionAuditRecord(terminal.text));
+  } catch (error) {
+    controller.abort();
+    await fetch(`${origin}/api/assistant/workflows/${row.workflowId}/cancel`, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(3_000),
+    }).catch(() => undefined);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    row.durationMs = Date.now() - started;
+  }
+}
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({ options: {
+    manifest: { type: "string" }, "base-env": { type: "string" }, env: { type: "string" },
+    handoff: { type: "string" }, bridge: { type: "string" }, workflow: { type: "string" },
+    clock: { type: "string" }, repetitions: { type: "string", default: "1" },
+    execute: { type: "boolean", default: false }, approve: { type: "string" },
+    review: { type: "string" }, audit: { type: "string" },
+  } });
+  if (values.review) {
+    if (!values.audit) throw new Error("--review requires --audit.");
+    const runPath = resolve(values.review);
+    const auditPath = resolve(values.audit);
+    if (dirname(runPath) !== logs || dirname(auditPath) !== logs || !auditPath.endsWith(".jsonl")) {
+      throw new Error("Run and audit must be direct children of logs/.");
+    }
+    for (const path of [runPath, auditPath]) {
+      const entry = await lstat(path);
+      if (!entry.isFile() || entry.isSymbolicLink() || (entry.mode & 0o077) !== 0) {
+        throw new Error("Run and audit must be private regular files, not symlinks.");
+      }
+    }
+    const run = JSON.parse(await readFile(runPath, "utf8")) as Run;
+    const parsed = parseCompanionAuditJsonl(await readFile(auditPath, "utf8"));
+    for (const row of run.rows) {
+      const events = parsed.events.filter((event) => event.workflowId === row.workflowId);
+      row.audit = `${auditPath}#workflow=${row.workflowId}`;
+      const complete = events.some((event) => event.event === "workflow.terminal");
+      if (events.some((event) => event.event === "model.request.context")) {
+        row.modelCalls = events.filter((event) => event.event === "model.request.context").length;
+      }
+      if (complete) {
+        row.toolCalls = events.filter((event) => event.event === "tool.dispatched").length;
+      }
+      if (!events.length) row.notes = "No matching audit records; verify audit configuration.";
+      else if (!complete) row.notes = "Incomplete audit: counts may be partial.";
+    }
+    await writeFile(runPath, `${JSON.stringify(run, null, 2)}\n`, { mode: 0o600 });
+    console.log("Review rubrics and audit evidence; fill pass, labels and notes in", runPath);
+    console.log("| Question | Rep | Outcome | Pass | Model / tool calls | Duration ms | Audit workflow |");
+    console.log("| --- | --- | --- | --- | --- | --- | --- |");
+    for (const row of run.rows) {
+      console.log(`| ${row.id} | ${row.repetition} | ${row.outcome} | ${row.pass ?? "pending"} | ${row.modelCalls ?? "?"} / ${row.toolCalls ?? "?"} | ${row.durationMs ?? "?"} | ${row.workflowId} |`);
+    }
+    if (parsed.warnings.length) console.warn(parsed.warnings.join("\n"));
+    return;
+  }
+  if (!values.manifest || !values.bridge || !values.workflow || !values.clock) {
+    throw new Error("Provide --manifest, --bridge, --workflow and --clock; optionally --env, --handoff and --repetitions.");
+  }
+  const manifestFile: unknown = JSON.parse(await readFile(resolve(values.manifest), "utf8"));
+  if (!object(manifestFile) || typeof manifestFile.datasetId !== "string" ||
+      typeof manifestFile.scenario !== "string" || typeof manifestFile.replayTime !== "string") {
+    throw new Error("Manifest needs datasetId, scenario, replayTime and questions.");
+  }
+  const manifest = questions(manifestFile.questions);
+  const settings = { ...parseEnv(await readFile(resolve(values["base-env"] ?? resolve(root, ".env")), "utf8")),
+    ...(values.env ? parseEnv(await readFile(resolve(values.env), "utf8")) : {}) };
+  const repetitions = Number(values.repetitions);
+  if (![1, 3].includes(repetitions)) throw new Error("Repetitions must be 1 or 3.");
+  if (!["azure", "mock"].includes(settings.LLM_PROVIDER ?? "") || settings.HOME_PROVIDER !== "simulator" ||
+      settings.COMPANION_HARNESS !== "pi" || settings.COMPANION_AUDIT !== "true" ||
+      (settings.MEMORY_ENABLED || "false") !== "false" || (settings.EMAIL_PROVIDER || "off") !== "off") {
+    throw new Error("Select Azure or mock LLM, simulator, pi, audit=true, memory=false and email=off.");
+  }
+  if (settings.LLM_PROVIDER === "azure" && (!settings.AZURE_LLM_DEPLOYMENT || !settings.AZURE_LLM_URL)) {
+    throw new Error("Azure deployment and URL are required.");
+  }
+  const handoff = readSessionHandoff(resolve(values.handoff ?? resolve(logs, "home-simulator/session.json")));
+  const bridge = localOrigin(values.bridge);
+  const workflow = localOrigin(values.workflow);
+  if (!Number.isFinite(Date.parse(values.clock))) throw new Error("Provide a valid replay clock.");
+  if (manifestFile.datasetId !== handoff.datasetId || manifestFile.scenario !== handoff.scenario ||
+      !Number.isFinite(Date.parse(manifestFile.replayTime)) ||
+      Date.parse(manifestFile.replayTime) !== Date.parse(values.clock)) {
+    throw new Error("Manifest dataset, scenario or replay time does not match the selected handoff and clock.");
+  }
+  const plan = {
+    manifest, repetitions, submissions: manifest.length * repetitions, maxModelCalls: manifest.length * repetitions * 8,
+    maxToolCallsPerTask: 16, taskTimeoutMs: 60_000, clientTimeoutMs: 70_000,
+    provider: settings.LLM_PROVIDER, deployment: settings.AZURE_LLM_DEPLOYMENT ?? "",
+    reasoningEffort: settings.AZURE_LLM_REASONING_EFFORT ?? "",
+    configurationFingerprint: digest({ provider: settings.LLM_PROVIDER, url: settings.AZURE_LLM_URL ?? "",
+      deployment: settings.AZURE_LLM_DEPLOYMENT ?? "", reasoning: settings.AZURE_LLM_REASONING_EFFORT ?? "" }),
+    replay: { datasetId: handoff.datasetId, sessionId: handoff.sessionId, scenario: handoff.scenario, clock: values.clock },
+    bridge, workflow,
+    evaluatorCheckout: {
+      commit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
+      trackedDiffFingerprint: digest(execFileSync("git", ["diff", "HEAD", "--binary"], { cwd: root, encoding: "utf8" })),
+    },
+    disclosure: "Questions, production guidance and generated simulator tool results may be sent to the selected LLM; speech is not called. Runtime configuration and bridge/handoff identity must be verified by the operator.",
+  };
+  const approval = digest(plan);
+  console.log(JSON.stringify({ plan, approval }, null, 2));
+  if (!values.execute) return;
+  if (values.approve !== approval) throw new Error("Execution requires --execute --approve <current plan digest> and explicit per-invocation consent.");
+  await workflowReadiness(workflow);
+  await readiness(bridge, values.clock);
+  await mkdir(logs, { recursive: true, mode: 0o700 });
+  const path = resolve(logs, `home-simulator-eval-${randomUUID()}.json`);
+  const run: Run = { plan, submissions: 0, rows: [] };
+  const save = async () => writeFile(path, `${JSON.stringify(run, null, 2)}\n`, { mode: 0o600 });
+  await writeFile(path, `${JSON.stringify(run, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+  console.log(`Run file: ${path}`);
+  for (let repetition = 1; repetition <= repetitions; repetition += 1) {
+    for (const item of manifest) {
+      const row: Row = { id: item.id, repetition, workflowId: randomUUID(), sessionId: randomUUID(),
+        outcome: "submitted", pass: null, labels: [], notes: "" };
+      try {
+        await readiness(bridge, values.clock);
+        const currentHandoff = readSessionHandoff(resolve(values.handoff ?? resolve(logs, "home-simulator/session.json")));
+        if (JSON.stringify(currentHandoff) !== JSON.stringify(handoff)) throw new Error("Replay handoff changed during the run.");
+        run.rows.push(row);
+        run.submissions += 1;
+        await save();
+        console.log(`Submitting ${run.submissions}/${plan.submissions}: ${item.id} (${row.workflowId})`);
+        await submit(workflow, row, item.question);
+        await readiness(bridge, values.clock);
+        if (["failed:model_error", "failed:internal", "cancelled"].includes(row.outcome)) {
+          throw new Error(`Workflow infrastructure outcome: ${row.outcome}`);
+        }
+      } catch (error) {
+        if (row.outcome === "submitted") row.outcome = "infrastructure_failure";
+        run.stopped = error instanceof Error ? error.message : String(error);
+        await save();
+        throw new Error(`Run stopped: ${run.stopped}; see ${path}`);
+      }
+      await save();
+    }
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

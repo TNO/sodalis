@@ -15,6 +15,7 @@
     "home-simulator:session": "tsx scripts/home-simulator/session-main.ts",
     "home-simulator:advance": "tsx scripts/home-simulator/advance-main.ts",
     "home-simulator:bridge": "tsx scripts/home-simulator/bridge-main.ts",
+    "home-simulator:eval": "tsx scripts/home-simulator-eval.ts",
     "stack:smoke": "tsx scripts/smoke-stack.ts",
     "audit:report": "tsx scripts/companion-audit-report.ts",
     "avatars:licensed": "tsx scripts/licensed-avatars.ts",
