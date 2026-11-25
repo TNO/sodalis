@@ -359,6 +359,23 @@ for recent readings, use `start` near simulated now because results are oldest
 first. The replay is immutable: dialogue cannot advance it or change the home.
 Existing Home action confirmation requirements are unchanged.
 
+`query_sensor_data` also accepts `latest: true`: it returns the latest event by
+observation timestamp per matching sensor/property within `start`/`end`, breaking
+timestamp ties by sequence. `limit` caps returned groups; `truncated` means
+other groups or evidence were omitted. It cannot be combined with
+`after_sequence`. Without `latest`, history events and pagination are unchanged.
+The host scans at most eight bridge pages of 250 events within the existing
+four-second timeout. An incomplete scan, malformed continuation or failed
+bridge never yields a claimed latest reading.
+
+An empty sensor lookup with a sensor or property filter includes bounded
+`source_feedback` from observed replay events. `observed` means the filter
+combination was seen outside the requested window; `not_observed` means no
+matching events were seen in the completed scan; `unknown` means the scan
+could not establish either. The source list has at most eight entries and
+`complete: false` indicates a partial list or scan. Even a complete scan covers
+only observations visible at the replay clock, not the home sensor inventory.
+
 Calls use the ordinary four-second tool timeout and repeat-call budget. Tool
 parameters allow at most 50 rows, ontology queries at most 8,000 characters, and
 model-facing results at most 16,000 JSON characters, with a `truncated` marker
