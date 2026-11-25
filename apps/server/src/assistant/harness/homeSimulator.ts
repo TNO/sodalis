@@ -100,25 +100,42 @@ const Timestamp = Type.String({ minLength: 1, maxLength: 40, description: "Timez
 const Limit = Type.Optional(Type.Integer({ minimum: 1, maximum: 50 }));
 const Offset = Type.Optional(Type.Integer({ minimum: 0, maximum: 1_000_000 }));
 const sensorParameters = Type.Object({
-  sensor_uri: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })),
-  property: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })),
+  sensor_uri: Type.Optional(Type.String({
+    minLength: 1, maxLength: 300,
+    description: "Exact sensor_uri copied from a returned sensor event, not the room or target_uri. Omit to discover sensors.",
+  })),
+  property: Type.Optional(Type.String({
+    minLength: 1, maxLength: 300,
+    description: "Exact case-sensitive property copied from a returned sensor event. Omit to discover properties.",
+  })),
   start: Type.Optional(Timestamp),
   end: Type.Optional(Timestamp),
   after_sequence: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
-  limit: Limit,
+  limit: Type.Optional(Type.Integer({
+    minimum: 1, maximum: 50,
+    description: "Maximum events per page, oldest first; 1 does not mean latest. Follow next_after_sequence when has_more is true.",
+  })),
 }, { additionalProperties: false });
 
 const parameters = {
   query_sensor_data: sensorParameters,
   get_context: Type.Object({
-    entity_uri: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), limit: Limit, offset: Offset,
+    entity_uri: Type.Optional(Type.String({
+      minLength: 1, maxLength: 300,
+      description: "Exact entity IRI copied from returned evidence; omit to list entities for discovery.",
+    })), limit: Limit, offset: Offset,
   }, { additionalProperties: false }),
   query_ontology: Type.Object({
     query: Type.String({ minLength: 1, maxLength: 8_000, description: "Read-only local SPARQL SELECT or ASK query, context view only." }),
     limit: Limit,
   }, { additionalProperties: false }),
   query_weather: Type.Object({
-    kind: Type.Optional(Type.Union([Type.Literal("observations"), Type.Literal("forecast")])), limit: Limit, offset: Offset,
+    kind: Type.Optional(Type.Union([Type.Literal("observations"), Type.Literal("forecast")])),
+    limit: Type.Optional(Type.Integer({
+      minimum: 1, maximum: 50,
+      description: "Maximum rows per page, oldest first; 1 does not mean latest. Follow next_offset when has_more is true.",
+    })),
+    offset: Offset,
   }, { additionalProperties: false }),
   get_agenda: Type.Object({ limit: Limit, offset: Offset }, { additionalProperties: false }),
 };
@@ -203,10 +220,10 @@ function isLater(left: string, right: string): boolean {
 }
 
 const descriptions: Record<SimulatorToolName, string> = {
-  query_sensor_data: "Read sensor observations, oldest first from dataset start. For latest/recent readings set start (timezone-aware ISO) near the simulated now. Filter by sensor_uri, property or sequence; end is clamped to the replay clock. Follow next_after_sequence when has_more is true.",
+  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. An empty filtered lookup does not prove a sensor or room is absent. Observations are oldest first from dataset start; for latest/recent readings set start (timezone-aware ISO) near simulated now and widen the window if needed. Follow next_after_sequence when has_more is true; an incomplete page cannot establish the latest or a full range. End is clamped to the replay clock.",
   get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. Page with offset and next_offset.",
   query_ontology: "Query the static Home Simulator context ontology with local read-only SPARQL SELECT or ASK only, without inference. Other queries are refused as invalid_arguments. SELECT rows are bounded; narrow the query when truncated.",
-  query_weather: "Read Home Simulator weather available at the replay clock: observations by default, or forecasts (which may describe future valid times). Oldest first; page with offset and next_offset. Availability is not wall-clock freshness.",
+  query_weather: "Read Home Simulator weather available at the replay clock: observations by default, or forecasts (which may describe future valid times). Oldest first; page with offset and next_offset. The first row is not necessarily latest, especially when has_more is true. Availability is not wall-clock freshness.",
   get_agenda: "Read the Home Simulator agenda available at the replay clock, including later appointments in the simulated day. Page with offset and next_offset. Dialogue cannot modify appointments.",
 };
 
@@ -244,9 +261,5 @@ export function homeSimulatorGuidance(simulationTime: string | undefined): strin
         timeZone: "Europe/Amsterdam", dateStyle: "full", timeStyle: "long",
       }).format(new Date(simulationTime))}. Judge freshness (latest, stale) against this replay clock, not today's date.`
     : "The Home Simulator is unavailable: the replay clock could not be read. Say so plainly; do not invent a simulated now.";
-  return `${time} The Home Simulator replay is read-only; dialogue cannot change the simulated home or advance the replay. Existing Home action confirmation requirements remain unchanged.
-
-For sensor questions, discover relevant sources and measurements using context, ontology or unfiltered sensor observations before filtering. Copy entity and sensor URIs and property names exactly from returned evidence; do not guess them or change their case. An invalid argument or empty filtered result only describes that attempted lookup, not the absence of the room, sensor or measurement. Use another supported discovery or broader lookup when it can resolve the uncertainty; otherwise explain the limitation without claiming absence.
-
-Sensor and weather observations are oldest first. A first row or incomplete page is not necessarily the latest; follow continuation information when needed and feasible, or say the evidence is incomplete rather than claim a latest value or complete range. For an ambiguous sensor request, clarify which measurement is wanted rather than silently selecting one.`;
+  return `${time} The Home Simulator replay is read-only; dialogue cannot change the simulated home or advance the replay. Existing Home action confirmation requirements remain unchanged.`;
 }
