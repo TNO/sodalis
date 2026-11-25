@@ -16,6 +16,12 @@ async function setup() {
   const budget = { onUnproductive: vi.fn() };
   return { ...endpoint, bridge, budget, tools: createHomeTools({ simulator: { bridge, simulationTime }, budget }) };
 }
+function reading(sensor_uri: string, target_uri: string, property: string, extra: Record<string, unknown> = {}) {
+  return { sensor_uri, target_uri, property, timestamp: "2025-02-15T09:00:00Z", value: 19, sequence: 1, ...extra };
+}
+function snapshot(readings: Record<string, unknown>[], extra: Record<string, unknown> = {}) {
+  return { simulationTime: SIMULATION_TIME, readings, truncated: false, ...extra };
+}
 async function call(tools: ReturnType<typeof createHomeTools>, name: string, params: object = {}, signal?: AbortSignal) {
   const tool = tools.find((candidate) => candidate.name === name)!;
   const result = await tool.execute("call", params as never, signal, undefined, undefined as never);
@@ -23,75 +29,99 @@ async function call(tools: ReturnType<typeof createHomeTools>, name: string, par
 }
 
 describe("Home Simulator assistant tools", () => {
-  it("returns the latest observation per sensor and property across pages", async () => {
+  it("answers latest readings from one index snapshot, filtered and limited", async () => {
     const h = await setup();
-    h.replies.set("/tools/query_sensor_data", {
-      get body() {
-        const secondPage = h.requests.at(-1)?.body.after_sequence === 2;
-        return {
-          events: secondPage
-            ? [
-              { sequence: 3, sensor_uri: "sensor-a", target_uri: "room-a", property: "Temperature",
-                timestamp: "2025-02-15T09:29:00.000002Z", value: 22 },
-              { sequence: 4, sensor_uri: "sensor-a", target_uri: "room-a", property: "Temperature",
-                timestamp: "2025-02-15T09:29:00.000001Z", value: 99 },
-              { sequence: 5, sensor_uri: "sensor-a", target_uri: "room-a", property: "Humidity",
-                timestamp: "2025-02-15T09:20:00Z", value: 61 },
-              { sequence: 6, sensor_uri: "sensor-b", target_uri: "room-b", property: "Temperature",
-                timestamp: "2025-02-15T09:10:00Z", value: 12 },
-            ]
-            : [
-              { sequence: 1, sensor_uri: "sensor-a", target_uri: "room-a", property: "Temperature",
-                timestamp: "2025-02-15T09:00:00Z", value: 19 },
-              { sequence: 2, sensor_uri: "sensor-a", target_uri: "room-a", property: "Humidity",
-                timestamp: "2025-02-15T09:10:00Z", value: 60 },
-            ],
-          has_more: !secondPage, next_after_sequence: secondPage ? 6 : 2, through: SIMULATION_TIME,
-        };
-      },
+    h.replies.set("/observations/latest", { body: snapshot([
+      reading("sensor-a", "room-a", "Humidity", { value: 61 }),
+      reading("sensor-a", "room-a", "Temperature", { value: 22 }),
+      reading("sensor-b", "room-b", "Temperature", { value: 12 }),
+    ]) });
+    expect(await call(h.tools, "query_sensor_data", { latest: true, property: "Temperature", limit: 1 })).toEqual({
+      status: "ok", events: [reading("sensor-a", "room-a", "Temperature", { value: 22 })],
+      has_more: false, truncated: true, through: SIMULATION_TIME, selection: "latest_per_sensor_property",
     });
-    const result = await call(h.tools, "query_sensor_data", { latest: true });
-    expect(result).toMatchObject({
-      status: "ok", has_more: false, truncated: false,
-      events: expect.arrayContaining([
-        expect.objectContaining({ property: "Temperature", value: 22 }),
-        expect.objectContaining({ property: "Humidity", value: 61 }),
-        expect.objectContaining({ sensor_uri: "sensor-b", property: "Temperature", value: 12 }),
-      ]),
-    });
-    expect(result.events).toHaveLength(3);
+    expect(await call(h.tools, "query_sensor_data", { latest: true, sensor_uri: "sensor-b", end: "2030-01-01T00:00:00Z" }))
+      .toMatchObject({ status: "ok", events: [{ sensor_uri: "sensor-b", value: 12 }], truncated: false });
+    expect(h.requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "GET /clock", "GET /observations/latest", "GET /observations/latest",
+    ]);
   });
 
-  it("distinguishes an empty historical window from filters not observed in the replay", async () => {
+  it("returns a retryable incomplete while the index catches up, and an identical retry reaches the bridge", async () => {
     const h = await setup();
-    h.replies.set("/tools/query_sensor_data", {
-      get body() {
-        const filtered = h.requests.at(-1)?.body.sensor_uri !== undefined;
-        return {
-          events: filtered ? [] : [{
-            sequence: 1, sensor_uri: "sensor-a", target_uri: "room-a", property: "Temperature",
-            timestamp: "2025-02-15T09:00:00Z", value: 19,
-          }],
-          has_more: false, next_after_sequence: 1, through: SIMULATION_TIME,
-        };
-      },
+    h.replies.set("/observations/latest", { status: 503, body: { error: "catching_up" } });
+    expect(await call(h.tools, "query_sensor_data", { latest: true })).toEqual({
+      status: "incomplete", retryable: true, reason: "Latest readings are still being indexed; retry the same call.",
     });
-    const historical = await call(h.tools, "query_sensor_data", {
-      sensor_uri: "sensor-a", property: "Temperature", start: "2025-02-14T11:00:00Z",
-      end: "2025-02-14T12:00:00Z",
+    h.replies.set("/observations/latest", { body: snapshot([reading("sensor-a", "room-a", "Temperature")]) });
+    expect(await call(h.tools, "query_sensor_data", { latest: true })).toMatchObject({ status: "ok", events: [{ sensor_uri: "sensor-a" }] });
+    expect(await call(h.tools, "query_sensor_data", { latest: true })).toMatchObject({ repeated: true });
+    expect(h.requests.filter(({ path }) => path === "/observations/latest")).toHaveLength(2);
+  });
+
+  it("never answers latest from a snapshot at another replay clock, nor leaks its sources", async () => {
+    const h = await setup();
+    h.replies.set("/observations/latest", { body: snapshot(
+      [reading("sensor-a", "room-a", "Temperature")], { simulationTime: "2025-02-15T09:45:00+00:00" },
+    ) });
+    expect(await call(h.tools, "query_sensor_data", { latest: true })).toEqual({
+      status: "incomplete", reason: "The replay advanced during this conversation; ask again for the latest readings.",
     });
-    expect(historical).toMatchObject({
-      status: "no_data", events: [],
-      source_feedback: {
-        filter_observation: "observed", complete: true,
-        sources: [{ sensor_uri: "sensor-a", target_uri: "room-a", property: "Temperature" }],
-      },
+    h.replies.set("/tools/query_sensor_data", { body: { events: [], has_more: false, through: SIMULATION_TIME } });
+    expect(await call(h.tools, "query_sensor_data", { sensor_uri: "sensor-a" })).toMatchObject({
+      status: "no_data", source_feedback: { complete: false, filter_observation: "unknown", sources: [] },
     });
-    const guessed = await call(h.tools, "query_sensor_data", { sensor_uri: "room-a", property: "temperature" });
+  });
+
+  it.each([
+    { latest: true, start: "2025-02-15T08:00:00Z" },
+    { latest: true, after_sequence: 3 },
+    { latest: true, end: "2025-02-15T09:29:59.999999+00:00" },
+  ])("refuses latest with a history window or continuation without a bridge request: %j", async (args) => {
+    const h = await setup();
+    expect(await call(h.tools, "query_sensor_data", args)).toMatchObject({
+      status: "invalid_arguments", reason: expect.stringContaining("past windows"),
+    });
+    expect(h.requests.map(({ path }) => path)).toEqual(["/clock"]);
+  });
+
+  it("propagates a truncated index on matches and is incomplete when it holds no match", async () => {
+    const h = await setup();
+    h.replies.set("/observations/latest", { body: snapshot([reading("sensor-a", "room-a", "Temperature")], { truncated: true }) });
+    expect(await call(h.tools, "query_sensor_data", { latest: true, property: "Temperature" }))
+      .toMatchObject({ status: "ok", truncated: true, events: [{ sensor_uri: "sensor-a" }] });
+    expect(await call(h.tools, "query_sensor_data", { latest: true, property: "DoorOpen" }))
+      .toMatchObject({ status: "incomplete" });
+  });
+
+  it("explains empty filtered lookups with the observed sources from one snapshot", async () => {
+    const h = await setup();
+    h.replies.set("/observations/latest", { body: snapshot([
+      reading("door", "hall", "DoorOpen"),
+      reading("temp-hum", "bathroom", "Humidity"),
+      reading("temp-hum", "bathroom", "Temperature"),
+    ]) });
+    h.replies.set("/tools/query_sensor_data", { body: { events: [], has_more: false, through: SIMULATION_TIME } });
+    const guessed = await call(h.tools, "query_sensor_data", { latest: true, sensor_uri: "front-door", property: "Temperature" });
     expect(guessed).toMatchObject({
       status: "no_data", events: [],
-      source_feedback: { filter_observation: "not_observed", complete: true },
+      source_feedback: {
+        scope: "Sensors and properties observed up to the replay clock; not a declared device inventory.",
+        complete: true, filter_observation: "not_observed",
+        sources: [
+          { sensor_uri: "temp-hum", target_uri: "bathroom", property: "Temperature" },
+          { sensor_uri: "door", target_uri: "hall", property: "DoorOpen" },
+          { sensor_uri: "temp-hum", target_uri: "bathroom", property: "Humidity" },
+        ],
+      },
     });
+    const window = await call(h.tools, "query_sensor_data", {
+      sensor_uri: "door", property: "DoorOpen", start: "2025-02-14T11:00:00Z", end: "2025-02-14T12:00:00Z",
+    });
+    expect(window).toMatchObject({ status: "no_data", source_feedback: { filter_observation: "observed", complete: true } });
+    expect(h.requests.map(({ path }) => path)).toEqual([
+      "/clock", "/observations/latest", "/tools/query_sensor_data", "/observations/latest",
+    ]);
   });
 
   it("bounds empty filtered history and latest results without cutting source identifiers", async () => {
@@ -101,19 +131,8 @@ describe("Home Simulator assistant tools", () => {
       target_uri: `target-${index}-${"\u0002".repeat(285)}`,
       property: `property-${index}-${"\u0003".repeat(285)}`,
     }));
-    h.replies.set("/tools/query_sensor_data", {
-      get body() {
-        return {
-          events: h.requests.at(-1)?.body.sensor_uri
-            ? []
-            : sources.map((source, index) => ({
-              ...source, sequence: index + 1, timestamp: "2025-02-15T09:00:00Z", value: 19,
-            })),
-          has_more: false, next_after_sequence: 8, through: SIMULATION_TIME,
-        };
-      },
-    });
-
+    h.replies.set("/observations/latest", { body: snapshot(sources.map((source) => ({ ...source, value: 19 }))) });
+    h.replies.set("/tools/query_sensor_data", { body: { events: [], has_more: false, through: SIMULATION_TIME } });
     for (const params of [
       { sensor_uri: "missing", property: "missing", latest: true },
       { sensor_uri: "missing", property: "missing" },
@@ -121,9 +140,7 @@ describe("Home Simulator assistant tools", () => {
       const result = await call(h.tools, "query_sensor_data", params);
       expect(result.status).toBe("no_data");
       expect(JSON.stringify(result).length).toBeLessThanOrEqual(16_000);
-      expect(result.source_feedback).toMatchObject({
-        complete: false, filter_observation: "unknown",
-      });
+      expect(result.source_feedback).toMatchObject({ complete: false, filter_observation: "unknown" });
       const visible = (result.source_feedback as { sources: Record<string, string>[] }).sources;
       expect(visible.length).toBeLessThan(sources.length);
       expect(visible.every((source) => sources.some((candidate) =>
@@ -131,97 +148,22 @@ describe("Home Simulator assistant tools", () => {
     }
   });
 
-  it("reports incomplete scans without claiming latest or a complete source inventory", async () => {
+  it("does not claim latest when the selected readings exceed result bounds", async () => {
     const h = await setup();
-    h.replies.set("/tools/query_sensor_data", {
-      get body() {
-        const request = h.requests.at(-1)!.body;
-        const sequence = Number(request.after_sequence ?? 0) + 1;
-        return {
-          events: request.sensor_uri ? [] : [{
-            sequence, sensor_uri: "sensor-a", target_uri: "room-a", property: "Temperature",
-            timestamp: "2025-02-15T09:00:00Z", value: 19,
-          }],
-          has_more: !request.sensor_uri, next_after_sequence: sequence, through: SIMULATION_TIME,
-        };
-      },
-    });
-    const latest = await call(h.tools, "query_sensor_data", { latest: true });
-    expect(latest).toMatchObject({ status: "incomplete" });
-    expect(latest.events).toBeUndefined();
-    const empty = await call(h.tools, "query_sensor_data", { sensor_uri: "unknown" });
-    expect(empty).toMatchObject({
-      status: "no_data",
-      source_feedback: {
-        complete: false, filter_observation: "unknown",
-        sources: [{ sensor_uri: "sensor-a", target_uri: "room-a", property: "Temperature" }],
-      },
-    });
-    expect(h.requests.filter((request) => request.path === "/tools/query_sensor_data")).toHaveLength(17);
+    h.replies.set("/observations/latest", { body: snapshot([reading("sensor-a", "room-a", "Temperature", { note: "x".repeat(2_000) })]) });
+    const result = await call(h.tools, "query_sensor_data", { latest: true });
+    expect(result).toMatchObject({ status: "incomplete" });
+    expect(result.events).toBeUndefined();
   });
 
-  it("does not publish latest when a later scan page fails or is cancelled", async () => {
-    const h = await setup();
+  it.each([
+    { status: 503, body: { error: "unavailable" } },
+    { body: { simulationTime: SIMULATION_TIME, readings: [{ property: "DoorOpen" }], truncated: false } },
+  ])("reports latest as unavailable for a failed or malformed index reply: %j", async (reply) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    h.replies.set("/tools/query_sensor_data", {
-      get status() { return h.requests.at(-1)?.body.after_sequence === 1 ? 503 : 200; },
-      get body() {
-        return {
-          events: [{ sequence: 1, sensor_uri: "sensor-a", target_uri: "room-a",
-            property: "Temperature", timestamp: "2025-02-15T09:00:00Z", value: 19 }],
-          has_more: true, next_after_sequence: 1, through: SIMULATION_TIME,
-        };
-      },
-    });
-    const failed = await call(h.tools, "query_sensor_data", { latest: true });
-    expect(failed).toMatchObject({ status: "unavailable" });
-    expect(failed.events).toBeUndefined();
-
-    h.replies.set("/tools/query_sensor_data", {
-      get hang() { return h.requests.at(-1)?.body.after_sequence === 1; },
-      body: {
-        events: [{ sequence: 1, sensor_uri: "sensor-a", target_uri: "room-a",
-          property: "Temperature", timestamp: "2025-02-15T09:00:00Z", value: 19 }],
-        has_more: true, next_after_sequence: 1, through: SIMULATION_TIME,
-      },
-    });
-    const controller = new AbortController();
-    const pending = call(h.tools, "query_sensor_data", { latest: true, limit: 1 }, controller.signal);
-    await vi.waitFor(() => expect(h.requests.filter((request) =>
-      request.path === "/tools/query_sensor_data" && request.body.after_sequence === 1)).toHaveLength(2));
-    controller.abort(new Error("Resident cancelled"));
-    await expect(pending).rejects.toThrow("Resident cancelled");
-  });
-
-  it("refuses latest selection if a continuation cursor does not match the page", async () => {
     const h = await setup();
-    h.replies.set("/tools/query_sensor_data", {
-      get body() {
-        const secondPage = h.requests.at(-1)?.body.after_sequence !== undefined;
-        return {
-          events: secondPage ? [] : [{
-            sequence: 2, sensor_uri: "sensor-a", target_uri: "room-a", property: "Temperature",
-            timestamp: "2025-02-15T09:00:00Z", value: 19,
-          }],
-          has_more: !secondPage, next_after_sequence: 1, through: SIMULATION_TIME,
-        };
-      },
-    });
-    const result = await call(h.tools, "query_sensor_data", { latest: true });
-    expect(result).toMatchObject({ status: "incomplete" });
-    expect(result.events).toBeUndefined();
-  });
-
-  it("does not claim latest when the selected event exceeds result bounds", async () => {
-    const h = await setup();
-    h.replies.set("/tools/query_sensor_data", { body: {
-      events: [{ sequence: 1, sensor_uri: "sensor-a", target_uri: "room-a", property: "Temperature",
-        timestamp: "2025-02-15T09:00:00Z", value: 19, note: "x".repeat(2_000) }],
-      has_more: false, next_after_sequence: 1, through: SIMULATION_TIME,
-    } });
-    const result = await call(h.tools, "query_sensor_data", { latest: true });
-    expect(result).toMatchObject({ status: "incomplete" });
-    expect(result.events).toBeUndefined();
+    h.replies.set("/observations/latest", reply);
+    expect(await call(h.tools, "query_sensor_data", { latest: true })).toEqual({ status: "unavailable", reason: "Home Simulator unavailable" });
   });
 
   it("offers only five read-only capabilities and clamps sensor reads to the replay clock", async () => {
