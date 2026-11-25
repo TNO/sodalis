@@ -1,6 +1,6 @@
 # 0102 Serve latest readings and source feedback from the index
 
-Status: ready
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant
@@ -32,3 +32,11 @@ in spec 0100's "Interface: assistant `query_sensor_data`" section.
 - `pnpm test`, `pnpm typecheck`, `pnpm build` pass.
 
 ## Agent Notes
+
+- 2026-11-25: Latest readings and empty-lookup source feedback now read one
+  `GET /observations/latest` snapshot (`HomeSimulatorBridge.readLatest`); the
+  host-side scan is deleted; the runner skips caching `retryable: true`. The
+  ontology template is exported as `SENSOR_IDENTIFIER_QUERY` and checked in
+  the self-skipping live test (not run here: it writes into the Home
+  Simulator checkout's `output/`). A truncated snapshot without a match yields
+  `filter_observation: "unknown"` in feedback.
