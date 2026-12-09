@@ -1228,18 +1228,37 @@ every process it started. Without `HOME_SIMULATOR_ROOT` it is skipped, as in
 
 The local-only `pnpm home-simulator:eval` plan reads `.env`, the optional
 `--env` overlay, the replay handoff, and a JSON manifest with `datasetId`,
-`scenario`, `replayTime`, and a `questions` array of 10 to 15 objects with
-unique `id`, `category`, `question`, and `rubric` strings. The committed
-`scripts/home-simulator/questions-avatar-support.json` is grounded in the
-synthetic dataset and replay time recorded in that file. Rubrics stay local:
-only the question is submitted to the workflow. Do not advance the replay
-during a comparison. No speech APIs are involved.
+`scenario`, `checkpoints` (each a unique `id` and exact replay `clock`) and a
+`questions` array of 10 to 15 objects with unique `id`, `category`,
+`checkpoint`, `question`, and `rubric` strings. Rubrics stay local: only the
+question is submitted to the workflow. No speech APIs are involved.
 
-The manifest currently has twelve questions: the original ten are unchanged,
-followed by household-context/relationship and forecast questions. Report the
-original-ten and added-question results separately. At eight model turns per
-question, one pass permits at most 96 calls; thirteen questions would permit
-104 and would not fit a 100-call authorization.
+The replay only stops at the scenario's interaction times and cannot rewind,
+so each question names the checkpoint at which it is asked. An invocation
+plans and submits only the questions whose checkpoint clock equals `--clock`
+exactly (the bridge's spelling, for example `+00:00`, not `Z`); the plan lists
+the others as `notApplicable`, and its submission and model-call envelope
+covers only the selected questions. A clock matching no checkpoint is refused.
+The dataset/scenario handoff match, bridge clock preflight, fresh sessions and
+plan-digest approval apply to every invocation.
+
+The committed `scripts/home-simulator/questions-avatar-support.json` has 15
+questions for the rewritten `avatar-support` scenario (Sam, household
+`walking-v1`, dataset `dataset-63277a1f9c35bd64`), verified against the replay
+through the Sodalis tool adapters at both checkpoints: four current-state, two
+recent-history and three full-day sensor questions, and one front-door,
+weather, agenda, household, missing and empty question each. Seven are asked
+at the morning checkpoint `2025-02-15T08:20:00+00:00` and eight at the evening
+checkpoint `2025-02-15T20:15:00+00:00`, so one pass permits at most 56 and 64
+model calls. Rubrics accept the derived power `state` and any evidence-backed
+tool sequence. Results from the previous twelve-question manifest belong to the
+old couple scenario and are not comparable.
+
+Run both checkpoints in one fresh replay session. Start a session (or
+`stack:up`), advance once with `pnpm home-simulator:advance` to 08:20Z, check
+the bridge clock and run the morning invocation; then advance three more times
+(08:45Z, 09:30Z, 20:15Z) and run the evening invocation. Do not advance during
+an invocation. Each invocation is a separate plan and needs its own consent.
 
 To run a dedicated AI service without restarting the shared stack, verify the
 selected `.env` first, then in a separate terminal run (choose an unused port):
@@ -1259,7 +1278,7 @@ selects the intended LLM. Stop only the AI process you started when finished.
 ```sh
 pnpm home-simulator:eval --manifest scripts/home-simulator/questions-avatar-support.json \
   --bridge http://<local-bridge-ip>:8095 --workflow http://127.0.0.1:3002 \
-  --clock <exact-bridge-clock> --repetitions 1
+  --clock 2025-02-15T08:20:00+00:00 --repetitions 1
 ```
 
 The plan prints the questions, replay identifiers, selected provider,
@@ -1269,8 +1288,10 @@ the selected files and handoff do **not** prove which configuration or replay
 the running processes use. Verify their identity and settings, audit enablement,
 and data readiness. Obtain explicit consent for every Azure invocation,
 including the disclosed data and envelope, before repeating the same command
-with `--execute --approve <plan-digest>`. Use `--repetitions 3` for a
-confirmation checkpoint; each invocation permits at most 45 submissions.
+with `--execute --approve <plan-digest>`. Repeat the plan with
+`--clock 2025-02-15T20:15:00+00:00` after advancing to the evening checkpoint.
+Use `--repetitions 3` for a confirmation checkpoint; each invocation permits at
+most 45 submissions.
 This does not enforce a cross-run spending budget: maintain that separately.
 Execution probes bridge health, clock and context and stops on infrastructure
 failure or clock drift. It also checks AI readiness and workflow mode; these

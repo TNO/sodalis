@@ -8,7 +8,8 @@ import { parseCompanionAuditJsonl } from "../apps/server/src/assistant/harness/a
 import { sanitizeCompanionAuditRecord } from "../apps/server/src/assistant/harness/audit.js";
 import { readSessionHandoff } from "./home-simulator/session.js";
 
-type Question = { id: string; category: string; question: string; rubric: string };
+type Question = { id: string; category: string; checkpoint: string; question: string; rubric: string };
+type Checkpoint = { id: string; clock: string };
 type Row = {
   id: string; repetition: number; workflowId: string; sessionId: string;
   outcome: string; durationMs?: number; answer?: string; modelCalls?: number; modelCallsBoundary?: string; toolCalls?: number;
@@ -42,18 +43,40 @@ async function localOrigin(input: string): Promise<string> {
   return url.origin;
 }
 
-function questions(value: unknown): Question[] {
+function checkpoints(value: unknown): Checkpoint[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 8) {
+    throw new Error("Manifest must declare 1 to 8 checkpoints.");
+  }
+  const result = value.map((item): Checkpoint => {
+    if (!object(item) || typeof item.id !== "string" || !/^[a-zA-Z0-9._-]{1,64}$/.test(item.id) ||
+        typeof item.clock !== "string" || !Number.isFinite(Date.parse(item.clock))) {
+      throw new Error("Each checkpoint needs a safe id and an exact replay clock.");
+    }
+    return { id: item.id, clock: item.clock };
+  });
+  if (new Set(result.map((item) => item.id)).size !== result.length ||
+      new Set(result.map((item) => Date.parse(item.clock))).size !== result.length) {
+    throw new Error("Checkpoint ids and clocks must be unique.");
+  }
+  return result;
+}
+
+function questions(value: unknown, declared: Checkpoint[]): Question[] {
   if (!Array.isArray(value) || value.length < 10 || value.length > 15) {
     throw new Error("Manifest must contain 10 to 15 questions.");
   }
   const result = value.map((item): Question => {
-    if (!object(item) || !["id", "category", "question", "rubric"].every((key) =>
+    if (!object(item) || !["id", "category", "checkpoint", "question", "rubric"].every((key) =>
       typeof item[key] === "string" && (item[key] as string).trim().length > 0) ||
       typeof item.question !== "string" || item.question.length > 12_000 ||
       typeof item.id !== "string" || !/^[a-zA-Z0-9._-]{1,64}$/.test(item.id)) {
-      throw new Error("Each question needs a safe id, category, bounded question and rubric.");
+      throw new Error("Each question needs a safe id, category, checkpoint, bounded question and rubric.");
     }
-    return { id: item.id, category: String(item.category), question: item.question, rubric: String(item.rubric) };
+    if (!declared.some((checkpoint) => checkpoint.id === item.checkpoint)) {
+      throw new Error(`Question ${item.id} names an undeclared checkpoint.`);
+    }
+    return { id: item.id, category: String(item.category), checkpoint: String(item.checkpoint),
+      question: item.question, rubric: String(item.rubric) };
   });
   if (new Set(result.map((item) => item.id)).size !== result.length) throw new Error("Question ids must be unique.");
   return result;
@@ -155,6 +178,9 @@ Execute: repeat the plan arguments with --execute --approve <plan-digest>.
   Obtain explicit consent per invocation before submitting Azure questions.
 Review: pnpm home-simulator:eval --review <logs/run.json> --audit <logs/audit.jsonl>
 
+Only questions whose manifest checkpoint equals --clock exactly are planned or
+submitted; the others are listed as not applicable. A clock matching no
+checkpoint is refused. Advance the replay between checkpoint invocations.
 Default files are .env and logs/home-simulator/session.json. The plan discloses
 the questions, selected configuration, replay and maximum call envelope; verify
 the running AI and bridge match it. Results and audits stay private in logs/.`);
@@ -207,10 +233,20 @@ the running AI and bridge match it. Results and audits stay private in logs/.`);
   }
   const manifestFile: unknown = JSON.parse(await readFile(resolve(values.manifest), "utf8"));
   if (!object(manifestFile) || typeof manifestFile.datasetId !== "string" ||
-      typeof manifestFile.scenario !== "string" || typeof manifestFile.replayTime !== "string") {
-    throw new Error("Manifest needs datasetId, scenario, replayTime and questions.");
+      typeof manifestFile.scenario !== "string") {
+    throw new Error("Manifest needs datasetId, scenario, checkpoints and questions.");
   }
-  const manifest = questions(manifestFile.questions);
+  const declared = checkpoints(manifestFile.checkpoints);
+  const allQuestions = questions(manifestFile.questions, declared);
+  const checkpoint = declared.find((item) => item.clock === values.clock);
+  if (!checkpoint) {
+    throw new Error(`Clock ${values.clock} matches no manifest checkpoint; use the exact bridge clock, one of: ${
+      declared.map((item) => item.clock).join(", ")}.`);
+  }
+  const manifest = allQuestions.filter((item) => item.checkpoint === checkpoint.id);
+  if (manifest.length === 0) throw new Error(`Checkpoint ${checkpoint.id} has no questions.`);
+  const notApplicable = allQuestions.filter((item) => item.checkpoint !== checkpoint.id)
+    .map((item) => ({ id: item.id, checkpoint: item.checkpoint }));
   const settings = { ...parseEnv(await readFile(resolve(values["base-env"] ?? resolve(root, ".env")), "utf8")),
     ...(values.env ? parseEnv(await readFile(resolve(values.env), "utf8")) : {}) };
   const repetitions = Number(values.repetitions);
@@ -227,13 +263,11 @@ the running AI and bridge match it. Results and audits stay private in logs/.`);
   const bridge = await localOrigin(values.bridge);
   const workflow = await localOrigin(values.workflow);
   if (!Number.isFinite(Date.parse(values.clock))) throw new Error("Provide a valid replay clock.");
-  if (manifestFile.datasetId !== handoff.datasetId || manifestFile.scenario !== handoff.scenario ||
-      !Number.isFinite(Date.parse(manifestFile.replayTime)) ||
-      Date.parse(manifestFile.replayTime) !== Date.parse(values.clock)) {
-    throw new Error("Manifest dataset, scenario or replay time does not match the selected handoff and clock.");
+  if (manifestFile.datasetId !== handoff.datasetId || manifestFile.scenario !== handoff.scenario) {
+    throw new Error("Manifest dataset or scenario does not match the selected handoff.");
   }
   const plan = {
-    manifest, repetitions, submissions: manifest.length * repetitions, maxModelCalls: manifest.length * repetitions * 8,
+    checkpoint, manifest, notApplicable, repetitions, submissions: manifest.length * repetitions, maxModelCalls: manifest.length * repetitions * 8,
     maxToolCallsPerTask: 16, taskTimeoutMs: 60_000, clientTimeoutMs: 70_000,
     provider: settings.LLM_PROVIDER, deployment: settings.AZURE_LLM_DEPLOYMENT ?? "",
     reasoningEffort: settings.AZURE_LLM_REASONING_EFFORT ?? "",

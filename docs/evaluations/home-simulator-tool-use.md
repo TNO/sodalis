@@ -5,6 +5,15 @@
 - Spec: [0098](../../TASKS/0098-home-simulator-harness-tuning-spec.md)
 - Execution: [0099](../../TASKS/0099-home-simulator-first-tuning-cycle.md)
 
+> **Scenario note (2026-12-09).** All results below were measured against the
+> previous `avatar-support` scenario (Robin and Jo, household `couple-v1`,
+> dataset `dataset-80b897ffb274480b`, replay clock 09:30Z) with the earlier
+> ten/twelve-question manifest. Home Simulator has since rewritten the scenario
+> under the same name, and [0107](../../TASKS/0107-checkpointed-eval-for-rewritten-scenario.md)
+> replaced the manifest with 15 checkpointed questions for Sam
+> (`dataset-63277a1f9c35bd64`). These results are historical and are not
+> comparable with scores on the new manifest.
+
 ## Summary and recommendation
 
 The reported retrieval problem is reproducible with the current Home Simulator
