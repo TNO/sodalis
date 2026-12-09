@@ -300,6 +300,17 @@ history ("when was the stove on today?").
 
 ## Agent Notes
 
+- 2026-12-09: Revision tickets 0104–0107 are implemented and merged, and code
+  review findings are fixed (change and summary series follow measurement
+  order). Every simulator start now generates the scenario's dataset
+  (`dataset-63277a1f9c35bd64` for the rewritten scenario). Sensor events are
+  compact, and watt Power readings carry a derived state. `changes` and
+  `summary` modes cover full-day questions. The 15-question manifest is split
+  over the morning (7) and evening (8) checkpoints. Everything was verified
+  locally without a model. `pnpm test`, `pnpm typecheck` and `pnpm build`
+  pass. No Azure call was made: the measured baseline is next and needs
+  explicit consent for each invocation.
+
 - 2026-11-25: With explicit approval for another maximum 100 LLM calls,
   appended two grounded questions combining household context/relationships
   and testing a noon forecast. The original ten question/rubric objects are
