@@ -38,7 +38,7 @@ a single place to find conclusions.
 | [CI test tiers and code quality tooling](ci-quality-and-tests.md) | 0065, 0066 | Complete |
 | [Companion harness graph retrieval](companion-harness.md) | 0067, 0070 | Provenance-backed offline sensor journey verified; live-model quality/latency unmeasured |
 | [Model-aware harness compatibility](model-harness-compatibility.md) | 0098 (related research) | Research complete; domain recovery prioritized, model-specific uplift unmeasured |
-| [Home Simulator tool-use tuning](home-simulator-tool-use.md) | 0098–0100, 0104–0108 | Rewritten scenario: baseline 11/15, unknown-identifier feedback 13/15 (exploratory). Earlier scenario: 3/30 to 21/30; event-first 8/10; expanded 9/12 |
+| [Home Simulator tool-use tuning](home-simulator-tool-use.md) | 0098–0100, 0104–0110 | Rewritten scenario: confirmation baseline 33/45 vs candidate 37/45; recent-stove and household still fail. Earlier scenario: 3/30 to 21/30; event-first 8/10; expanded 9/12 |
 | [MetaHuman and Fab licensing](metahuman-fab-licensing.md) | 0054 | Research note; distribution questions open |
 | [Personal-assistant memory and embodiment for older adults](personal-assistant-memory-and-embodiment.md) | 0039, 0054 | Research complete; implementation and user validation remain |
 | [Pi ecosystem packages for the read-only email and calendar readers](pi-packages-for-account-readers.md) | 0072, 0074 | Research complete; no third-party/provider packages implemented |

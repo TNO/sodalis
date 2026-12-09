@@ -303,6 +303,14 @@ history ("when was the stove on today?").
 
 ## Agent Notes
 
+- 2026-12-09: Ran three-repetition confirmations of the baseline (`c50039a`)
+  and the final candidate (`ef7f2fc`: 0108 + 0109 + 0110). The baseline
+  scored 33/45 and the candidate 37/45. Whole-window questions are fixed; a
+  "this morning" partial-page conclusion and SPARQL class guessing still fail
+  in both. The cycle used 388 of 400 approved calls (recorded provider
+  contexts), so no further Azure run is authorized. See
+  [the confirmation](../docs/evaluations/home-simulator-tool-use.md#confirmation-baseline-versus-final-candidate).
+
 - 2026-12-09: Ran the rewritten scenario's first measured cycle under the
   user's 200-model-call approval, using 79 recorded provider contexts (not
   wire counts) over four invocations. The baseline scored 11/15. Candidate

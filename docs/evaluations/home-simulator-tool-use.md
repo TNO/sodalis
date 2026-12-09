@@ -1,6 +1,6 @@
 # Home Simulator tool-use tuning
 
-- Status: rewritten scenario (2026-12-09): baseline 11/15, candidate 0108 13/15, candidate 0108+0109 11/15 (exploratory, one pass each, inconclusive); earlier scenario: event-first index 8/10, expanded set 9/12
+- Status: rewritten scenario (2026-12-09): confirmation baseline 33/45 vs candidate 0108+0109+0110 37/45; recent-stove and household fail in both; earlier scenario: event-first index 8/10, expanded set 9/12
 - Date: 2026-11-25
 - Spec: [0098](../../TASKS/0098-home-simulator-harness-tuning-spec.md)
 - Execution: [0099](../../TASKS/0099-home-simulator-first-tuning-cycle.md)
@@ -809,7 +809,80 @@ from 0106 that can be fixed and verified locally, without a model:
   real transitions.
 - A series dropped for result size is not named.
 
-### Next steps
+### Confirmation: baseline versus final candidate
+
+[0110](../../TASKS/0110-clarify-window-series-results.md) fixed the two
+adapter gaps. Each `changes` series now separates its `initial` state from
+real transitions, and series dropped for size are named under `omitted`.
+The final candidate (`ef7f2fc`: 0108 + 0109 + 0110) and the baseline
+(`c50039a`) then each ran three repetitions per checkpoint. Each
+configuration used one fresh replay session, with the same dataset, clocks,
+model and settings. The baseline AI ran from a detached `c50039a` worktree,
+and its audit was copied into this worktree's private `logs/`.
+
+| Question | Baseline | Candidate |
+| --- | --- | --- |
+| current-stove-morning | 3/3 | 3/3 |
+| current-bathroom-temperature | 3/3 | 3/3 |
+| recent-stove-morning | 0/3 | 0/3 |
+| front-door-morning | 3/3 | 3/3 |
+| agenda-sam | 3/3 | 3/3 |
+| weather-forecast-noon | 2/3 | 3/3 |
+| missing-bedroom-co2 | 3/3 | 3/3 |
+| current-tv-evening | 3/3 | 3/3 |
+| current-bedroom-presence | 3/3 | 2/3 |
+| recent-tv-since | 2/3 | 2/3 |
+| day-stove-periods | 2/3 | 3/3 |
+| day-tv-periods | 2/3 | 3/3 |
+| day-bathroom-temperature-range | 1/3 | 3/3 |
+| household-residents | 0/3 | 0/3 |
+| empty-before-dataset | 3/3 | 3/3 |
+| **Total** | **33/45** | **37/45** |
+
+- **Calls recorded:** 126 for the candidate and 137 for the baseline (SDK
+  provider contexts, not wire counts). Across the whole cycle, 388 of the
+  400 approved calls were used.
+- **Unsupported absence claims:** 7 for the baseline, 6 for the candidate.
+  The candidate's all occur on recent-stove and household, which fail in the
+  baseline too, so none are new.
+- **Infrastructure:** none. The two baseline `failed:limit` results are task
+  budget exhaustion on raw temperature paging.
+
+#### Interpretation
+
+- **Improved:** whole-window questions. Temperature min/max went from 1/3 to
+  3/3 via `summary`, with no budget exhaustion. Stove and TV on-periods went
+  from 2/3 to 3/3 each.
+- **Unchanged:** current-state questions, the door, the agenda and the empty
+  window were reliable in both configurations.
+- **One regression on a previously reliable question:** bedroom presence went
+  from 3/3 to 2/3. One repetition reported "since about 21:30" instead of
+  20:30:10 from a `changes` result.
+- **Systematic in both configurations:**
+  - *recent-stove (0/3):* for "this morning" the model asks for raw `Power`
+    history covering both plugs, reads one page that reaches only about
+    02:00, and concludes "not on". It ignores `has_more` and
+    `partial_evidence`, while "today" questions do use `changes`.
+  - *household (0/3):* after a guessed `entity_uri`, the model writes SPARQL
+    with guessed class IRIs (`home:Person`, `schema:Person`), gets
+    `no_data`, and claims there are no residents. The context uses
+    `app:Person`.
+
+Promotion: task success improved (33 → 37) and there were no new
+unsupported claims, which meets those criteria. The single presence
+regression has not been investigated, and the sample is small. Treat the
+candidate as better on whole-window questions, not as statistically proven.
+
+#### Next interventions (not yet run)
+
+- **Partial raw history:** a raw history page with `has_more: true` could
+  carry a bounded whole-window `changes` preview, so a partial page is never
+  the only evidence. This adapter change can be verified locally.
+- **Empty ontology results:** a `no_data` SELECT could return the observed
+  classes and predicates, for example `app:Person` and `app:hasResident`, as
+  discovery feedback. This mirrors the 0108 approach for SPARQL.
+
+### Next steps (superseded by the confirmation above)
 
 - **Confirmation:** run three repetitions of the baseline and the candidate
   before promoting. Each checkpoint needs a fresh session and its own consent.
