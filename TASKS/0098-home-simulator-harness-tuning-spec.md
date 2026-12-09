@@ -12,7 +12,8 @@ Tickets (revision 2026-12-09): [0104](0104-generate-home-simulator-dataset-on-st
 [0107](0107-checkpointed-eval-for-rewritten-scenario.md),
 [0108](0108-corrective-feedback-for-unknown-identifiers.md),
 [0109](0109-guide-whole-window-sensor-questions.md),
-[0110](0110-clarify-window-series-results.md)
+[0110](0110-clarify-window-series-results.md),
+[0111](0111-complete-context-candidates-for-unknown-identifiers.md)
 
 ## Problem Statement
 
@@ -302,6 +303,17 @@ history ("when was the stove on today?").
 - Azure runs without per-invocation consent.
 
 ## Agent Notes
+
+- 2026-12-09: Investigated the `household-residents` failure against the real
+  evening replay without a Home Simulator model call. The `get_context`
+  candidate feedback lists only the first 50 of 133 entities; Sam and
+  household `walking-v1` are on page 3. The listing supports `offset` paging
+  and returns types, but has no type filter. Selected ticket 0111 to page the
+  listing and return generic, bounded type-diverse candidates on the rejected
+  `entity_uri` path. Empty ontology-result vocabulary feedback is deferred as
+  a separate possible intervention; see the
+  [research note](../docs/evaluations/ontology-empty-result-vocabulary-feedback.md).
+  No Azure call was made.
 
 - 2026-12-09: Ran three-repetition confirmations of the baseline (`c50039a`)
   and the final candidate (`ef7f2fc`: 0108 + 0109 + 0110). The baseline

@@ -875,12 +875,18 @@ candidate as better on whole-window questions, not as statistically proven.
 
 #### Next interventions (not yet run)
 
+- **Rejected context identifiers:** 0108's `get_context` correction lists
+  only the first 50 entities. The local replay has 133 entities; Sam and
+  household `walking-v1` are on page 3. [0111](../../TASKS/0111-complete-context-candidates-for-unknown-identifiers.md)
+  will page the listing and return generic, bounded type-diverse candidates.
+- **Empty ontology results (separate follow-up):** a `no_data` SELECT could
+  return bounded class and predicate discovery feedback. This is not part of
+  0111; it provides vocabulary, not the resident or the household relation,
+  and would require another query. See the
+  [research note](ontology-empty-result-vocabulary-feedback.md).
 - **Partial raw history:** a raw history page with `has_more: true` could
   carry a bounded whole-window `changes` preview, so a partial page is never
   the only evidence. This adapter change can be verified locally.
-- **Empty ontology results:** a `no_data` SELECT could return the observed
-  classes and predicates, for example `app:Person` and `app:hasResident`, as
-  discovery feedback. This mirrors the 0108 approach for SPARQL.
 
 ### Next steps (superseded by the confirmation above)
 
