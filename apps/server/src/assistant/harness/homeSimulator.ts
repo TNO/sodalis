@@ -238,6 +238,28 @@ function boundedResult(name: SimulatorToolName, result: Record<string, unknown>,
   return { ...bounded, status: Array.isArray(rows) && rows.length === 0 ? "no_data" : "ok", truncated };
 }
 
+const COMPACT_EVENT_FIELDS = ["sensor_uri", "target_uri", "property", "timestamp", "value", "unit", "event_type", "sequence"] as const;
+
+/** Sodalis's interpretation of a watt `Power` reading; the simulator itself reports no on/off state. */
+function powerState(event: Record<string, unknown>): "off" | "standby" | "on" | undefined {
+  if (event.property !== "Power" || event.unit !== "watt" || typeof event.value !== "number" ||
+      !Number.isFinite(event.value) || event.value < 0) return undefined;
+  return event.value === 0 ? "off" : event.value < 5 ? "standby" : "on";
+}
+
+/** Keeps the fields the model reads or copies into follow-up calls, dropping delivery metadata. */
+function compactSensorEvent(event: Record<string, unknown>): Record<string, unknown> {
+  const compact: Record<string, unknown> = {};
+  for (const field of COMPACT_EVENT_FIELDS) {
+    if (field in event) compact[field] = event[field];
+    if (field === "unit") {
+      const state = powerState(event);
+      if (state) compact.state = state;
+    }
+  }
+  return compact;
+}
+
 function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && value.length <= 40 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value) && Number.isFinite(Date.parse(value));
 }
@@ -273,7 +295,7 @@ function latestSensorResults(snapshot: LatestSnapshot, args: Record<string, unkn
     return { status: "incomplete", reason: "The latest-reading index is truncated and holds no matching reading." };
   }
   const limit = Number(args.limit);
-  const requested = selected.slice(0, limit);
+  const requested = selected.slice(0, limit).map(compactSensorEvent);
   const bounded: Record<string, unknown> = boundedResult("query_sensor_data", {
     events: requested, has_more: false, through: clock,
   }, {});
@@ -343,7 +365,7 @@ export const SENSOR_IDENTIFIER_QUERY = "PREFIX app: <https://example.org/regiode
   "BIND(STRAFTER(STR(?observed), STR(app:)) AS ?property) OPTIONAL { ?target rdfs:label ?label } }";
 
 const descriptions: Record<SimulatorToolName, string> = {
-  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. Empty filtered lookups include source feedback from visible observations, not proof of sensor absence. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. End is clamped to the replay clock.",
+  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. Empty filtered lookups include source feedback from visible observations, not proof of sensor absence. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. End is clamped to the replay clock. Each event has sensor_uri, target_uri, property, timestamp, value, unit, event_type and sequence. A watt Power reading also has state, Sodalis's interpretation of the raw value (kept as value), not a simulator reading: off at 0 W, standby above 0 and under 5 W, on at 5 W or more.",
   get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. Page with offset and next_offset.",
   query_ontology: "Query the static Home Simulator context ontology with local read-only SPARQL SELECT or ASK only, without inference. Other queries are refused as invalid_arguments. SELECT rows are bounded; narrow the query when truncated.",
   query_weather: "Read Home Simulator weather available at the replay clock: observations by default, or forecasts (which may describe future valid times). Oldest first; page with offset and next_offset. The first row is not necessarily latest, especially when has_more is true. Availability is not wall-clock freshness.",
@@ -387,7 +409,10 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
         }
         const result = await source.bridge.call(name, args, callSignal);
         if (result.status !== "ok") return result;
-        const bounded = boundedResult(name, result.data, args);
+        const data = name === "query_sensor_data"
+          ? { ...result.data, events: (result.data.events as Record<string, unknown>[]).map(compactSensorEvent) }
+          : result.data;
+        const bounded = boundedResult(name, data, args);
         if (name === "query_sensor_data" && bounded.status === "no_data" &&
             (args.sensor_uri !== undefined || args.property !== undefined)) {
           return withBoundedSensorFeedback(bounded,

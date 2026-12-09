@@ -152,7 +152,7 @@ describe("Home Simulator assistant tools", () => {
     const h = await setup();
     const readings = Array.from({ length: 45 }, (_, index) =>
       reading(`https://example.org/home/sensor-${String(index).padStart(2, "0")}`,
-        `https://example.org/home/room-${index}`, "Temperature", { note: "n".repeat(300) }));
+        `https://example.org/home/room-${index}`, "Temperature", { value: "n".repeat(300) }));
     h.replies.set("/observations/latest", { body: snapshot(readings) });
     const result = await call(h.tools, "query_sensor_data", { latest: true });
     expect(result).toMatchObject({ status: "ok", truncated: true, has_more: false, selection: "latest_per_sensor_property" });
@@ -166,7 +166,7 @@ describe("Home Simulator assistant tools", () => {
     const h = await setup();
     const whole = reading("sensor-a", "room-a", "Temperature");
     h.replies.set("/observations/latest", { body: snapshot([
-      whole, reading("sensor-b", "room-b", "Temperature", { note: "x".repeat(2_000) }),
+      whole, reading("sensor-b", "room-b", "Temperature", { value: "x".repeat(2_000) }),
     ]) });
     expect(await call(h.tools, "query_sensor_data", { latest: true }))
       .toMatchObject({ status: "ok", events: [whole], truncated: true });
@@ -174,7 +174,7 @@ describe("Home Simulator assistant tools", () => {
 
   it("does not claim latest when the selected readings exceed result bounds", async () => {
     const h = await setup();
-    h.replies.set("/observations/latest", { body: snapshot([reading("sensor-a", "room-a", "Temperature", { note: "x".repeat(2_000) })]) });
+    h.replies.set("/observations/latest", { body: snapshot([reading("sensor-a", "room-a", "Temperature", { value: "x".repeat(2_000) })]) });
     const result = await call(h.tools, "query_sensor_data", { latest: true });
     expect(result).toMatchObject({ status: "incomplete" });
     expect(result.events).toBeUndefined();
@@ -249,6 +249,71 @@ describe("Home Simulator assistant tools", () => {
     expect(visible.length).toBeLessThan(50);
     expect(visible.every((event) => event.unit === "celsius" && event.sequence !== undefined)).toBe(true);
     expect(result).toMatchObject({ has_more: true, truncated: true, next_after_sequence: visible.at(-1)!.sequence });
+  });
+
+  it("returns a two-hour window of 5-minute power readings as compact events in one result", async () => {
+    const h = await setup();
+    const prefix = "https://example.org/regiodeal/resource/apartment-v1/";
+    const events = Array.from({ length: 25 }, (_, index) => {
+      const timestamp = `2025-02-15T0${7 + Math.floor(index / 12)}:${String(index % 12 * 5).padStart(2, "0")}:00+01:00`;
+      return {
+        event_id: `5f0c1a2b3c4d5e6f7a8b${String(index).padStart(4, "0")}`, run_id: "run-63277a1f9c35bd64",
+        timestamp, received_at: timestamp, sensor_uri: `${prefix}stove-power`, target_uri: `${prefix}stove`,
+        property: "Power", event_type: "measurement", value: index < 9 ? 1500 : 0, unit: "watt",
+        series: "walking-apartment/stove-power/Power", synthetic: true, sequence: 2_500 + index,
+      };
+    });
+    h.replies.set("/tools/query_sensor_data", { body: {
+      events, has_more: false, next_after_sequence: 2_524, through: SIMULATION_TIME, clock: "received_at",
+    } });
+    const result = await call(h.tools, "query_sensor_data", {
+      sensor_uri: `${prefix}stove-power`, property: "Power",
+      start: "2025-02-15T07:00:00+01:00", end: "2025-02-15T09:00:00+01:00",
+    });
+    expect(result).toMatchObject({ status: "ok", has_more: false, truncated: false });
+    expect(result.events).toHaveLength(25);
+    expect((result.events as unknown[]).at(-1)).toEqual({
+      sensor_uri: `${prefix}stove-power`, target_uri: `${prefix}stove`, property: "Power",
+      timestamp: "2025-02-15T09:00:00+01:00", value: 0, unit: "watt", state: "off",
+      event_type: "measurement", sequence: 2_524,
+    });
+  });
+
+  it.each([
+    ["off at 0 W", { value: 0 }, "off"],
+    ["standby just above 0 W", { value: 0.1 }, "standby"],
+    ["standby just under 5 W", { value: 4.99 }, "standby"],
+    ["on at 5 W", { value: 5 }, "on"],
+    ["on far above 5 W", { value: 1500 }, "on"],
+    ["no state for a non-watt power unit", { value: 2, unit: "kilowatt" }, undefined],
+    ["no state for a non-numeric power value", { value: "1" }, undefined],
+    ["no state for another property", { property: "Temperature", value: 0, unit: "degree Celsius" }, undefined],
+  ] as const)("derives the power state %s, keeping the raw value", async (_case, fields, state) => {
+    const h = await setup();
+    const event = { sensor_uri: "plug", target_uri: "tv", property: "Power", unit: "watt", sequence: 7, ...fields };
+    h.replies.set("/tools/query_sensor_data", { body: { events: [event], has_more: false, through: SIMULATION_TIME } });
+    const [returned] = (await call(h.tools, "query_sensor_data")).events as Record<string, unknown>[];
+    expect(returned).toEqual(state === undefined ? event : { ...event, state });
+  });
+
+  it("returns latest readings in the same compact shape with the derived power state", async () => {
+    const h = await setup();
+    h.replies.set("/observations/latest", { body: snapshot([
+      reading("tv-power", "tv", "Power", {
+        value: 80, unit: "watt", event_type: "measurement", event_id: "e1", run_id: "r1",
+        received_at: "2025-02-15T09:00:00Z", series: "walking-apartment/tv-power/Power", synthetic: true,
+      }),
+    ]) });
+    expect(await call(h.tools, "query_sensor_data", { latest: true, sensor_uri: "tv-power" })).toMatchObject({
+      status: "ok", truncated: false, events: [{
+        sensor_uri: "tv-power", target_uri: "tv", property: "Power", timestamp: "2025-02-15T09:00:00Z",
+        value: 80, unit: "watt", state: "on", event_type: "measurement", sequence: 1,
+      }],
+    });
+    const [event] = (await call(h.tools, "query_sensor_data", { latest: true })).events as Record<string, unknown>[];
+    expect(Object.keys(event!)).toEqual([
+      "sensor_uri", "target_uri", "property", "timestamp", "value", "unit", "state", "event_type", "sequence",
+    ]);
   });
 
   it.each([
