@@ -304,6 +304,15 @@ history ("when was the stove on today?").
 
 ## Agent Notes
 
+- 2026-12-09: Under a separate 200-model-call approval, confirmed 0108–0111
+  (`dd9e0c2`) with three repetitions per checkpoint: 37/45, using 128
+  recorded provider contexts. The 0111 context candidates let every
+  household run find Sam (residency 3/3, previously 0/3). Each then claimed
+  nobody was home from one room's presence sensor, which is a new unsupported
+  claim, so the question still fails. "This morning" stove history still
+  fails 0/3. No further Azure run is authorized. See
+  [the evaluation](../docs/evaluations/home-simulator-tool-use.md#confirmation-context-candidates-0111).
+
 - 2026-12-09: Investigated the `household-residents` failure against the real
   evening replay without a Home Simulator model call. The `get_context`
   candidate feedback lists only the first 50 of 133 entities; Sam and

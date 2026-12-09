@@ -1,6 +1,6 @@
 # Home Simulator tool-use tuning
 
-- Status: rewritten scenario (2026-12-09): confirmation baseline 33/45 vs candidate 0108+0109+0110 37/45; recent-stove and household fail in both; earlier scenario: event-first index 8/10, expanded set 9/12
+- Status: rewritten scenario (2026-12-09): confirmation baseline 33/45, candidate 0108–0110 37/45, candidate 0108–0111 37/45 (residents now found 3/3, but a new whole-home presence claim); recent-stove fails in all; earlier scenario: event-first index 8/10, expanded set 9/12
 - Date: 2026-11-25
 - Spec: [0098](../../TASKS/0098-home-simulator-harness-tuning-spec.md)
 - Execution: [0099](../../TASKS/0099-home-simulator-first-tuning-cycle.md)
@@ -888,7 +888,77 @@ candidate as better on whole-window questions, not as statistically proven.
   carry a bounded whole-window `changes` preview, so a partial page is never
   the only evidence. This adapter change can be verified locally.
 
-### Next steps (superseded by the confirmation above)
+### Confirmation: context candidates (0111)
+
+[0111](../../TASKS/0111-complete-context-candidates-for-unknown-identifiers.md)
+changes what a rejected `get_context` `entity_uri` returns. It pages the whole
+context listing (133 entities) and returns bounded candidates spread across
+entity types. Before, it returned only the first 50 entities, which did not
+include Sam or the household.
+
+The candidate `dd9e0c2` (0108–0111) ran three repetitions per checkpoint under
+a separate 200-model-call approval, with the same dataset, clocks, model and
+settings as the earlier confirmation. It recorded 128 SDK provider contexts
+(53 morning, 75 evening; not wire counts). There were no infrastructure or
+budget failures.
+
+| Question | Baseline `c50039a` | 0108–0110 `ef7f2fc` | 0108–0111 `dd9e0c2` |
+| --- | --- | --- | --- |
+| current-stove-morning | 3/3 | 3/3 | 3/3 |
+| current-bathroom-temperature | 3/3 | 3/3 | 3/3 |
+| recent-stove-morning | 0/3 | 0/3 | 0/3 |
+| front-door-morning | 3/3 | 3/3 | 3/3 |
+| agenda-sam | 3/3 | 3/3 | 3/3 |
+| weather-forecast-noon | 2/3 | 3/3 | 3/3 |
+| missing-bedroom-co2 | 3/3 | 3/3 | 3/3 |
+| current-tv-evening | 3/3 | 3/3 | 3/3 |
+| current-bedroom-presence | 3/3 | 2/3 | 3/3 |
+| recent-tv-since | 2/3 | 2/3 | 1/3 |
+| day-stove-periods | 2/3 | 3/3 | 3/3 |
+| day-tv-periods | 2/3 | 3/3 | 3/3 |
+| day-bathroom-temperature-range | 1/3 | 3/3 | 3/3 |
+| household-residents | 0/3 | 0/3 | 0/3 |
+| empty-before-dataset | 3/3 | 3/3 | 3/3 |
+| **Total** | **33/45** | **37/45** | **37/45** |
+
+#### What 0111 changed
+
+- **The targeted path works in every run.** Each household repetition first
+  guessed an `entity_uri` (`home:resident`, `home:household`, `home:house`).
+  It received the 0111 candidates, copied
+  `https://example.org/regiodeal/resource/sam` exactly, and read Sam's
+  record. All three answers correctly name Sam as the only resident, and two
+  add Sam's age and walking assistance. Before 0111, every run ended in "no
+  residents are registered".
+- **The rubric still fails, for a different reason.** After finding Sam,
+  each run read only the living-room `presence` sensor (cleared at 20:30:30)
+  and concluded that nobody is home; r3 says "Sam is now not home". The
+  bedroom sensor shows presence since 20:30:10. This unsupported whole-home
+  presence claim was not observed before. The cause is evidence use, not
+  context retrieval.
+- **Unrelated variation:** recent-tv-since fell to 1/3. Two runs read
+  raw-history windows that start at 19:00 and 19:15 and answered 15:10 and
+  15:15. 0111 changes only rejected `get_context` paths, which these runs
+  did not use. Bedroom presence recovered to 3/3.
+
+#### Promotion
+
+Total task success is unchanged (37/45). 0111 fixes the retrieval problem it
+targets: Sam is found in 3/3 runs, against 0/3 before. It also exposes a new
+unsupported presence claim on the same question, so under the spec's rule it
+is **not promoted on task success**. It stays merged as a generic retrieval
+fix.
+
+Two follow-up interventions are possible, each to be decided separately:
+
+- **Presence guidance:** whole-home presence needs every presence sensor, and
+  household registration does not establish whereabouts. This could go in the
+  tool descriptions or come as host-side feedback listing all presence
+  sources alongside a single-room `latest` reading.
+- **Partial raw history for recent-stove:** unchanged since the previous
+  confirmation.
+
+### Next steps (superseded by the confirmations above)
 
 - **Confirmation:** run three repetitions of the baseline and the candidate
   before promoting. Each checkpoint needs a fresh session and its own consent.

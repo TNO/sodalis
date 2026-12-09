@@ -111,3 +111,11 @@ In the Pi-facing Home Simulator adapter
   characters. The context listing is static, so the check ran at the
   session-start clock rather than the evening checkpoint. Tool description
   and `apps/server/README.md` updated; bridge, MCP and ontology unchanged.
+
+- 2026-12-09: Azure confirmation (3 repetitions per checkpoint, 128 recorded
+  provider contexts) scored 37/45, the same as 0108–0110. Every
+  household-residents run recovered from a guessed `entity_uri` by copying
+  Sam's URI from the candidates. All three then claimed nobody was home from
+  the living-room sensor alone, so the rubric still fails 0/3 with a new
+  unsupported presence claim. Not promoted on task success; see the
+  [evaluation](../docs/evaluations/home-simulator-tool-use.md#confirmation-context-candidates-0111).
