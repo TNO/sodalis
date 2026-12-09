@@ -376,7 +376,10 @@ clock (the replay advanced during the conversation) or is truncated without a
 match. While the bridge is still indexing, the result is `incomplete` with
 `retryable: true`; such results are not cached, so an identical retry reaches
 the bridge again within the per-workflow call budget. Without `latest`,
-history pagination is unchanged.
+history pagination is unchanged, but a raw history result with `has_more: true`
+carries `partial_evidence`: the page covers only part of the window, is not
+evidence that a value never occurred, and whole-window questions should use
+`summary` or `changes`. Results without `has_more` are unchanged.
 
 History and latest results return the same compact sensor events: only
 `sensor_uri`, `target_uri`, `property`, `timestamp`, `value`, `unit`,
@@ -410,6 +413,12 @@ with `truncated: true` if any is omitted. An empty window is `no_data` (with
 source feedback when filtered), unless the filter was never observed (below). `limit` is ignored; combining the two modes,
 or either with `latest` or `after_sequence`, is `invalid_arguments` with a
 corrective reason.
+
+The descriptions steer whole-window questions to these modes: `summary` for
+min, max, count, first or last over a period, `changes` for when something was
+on, open or changed. They also say to omit `end` for windows up to now (it
+defaults to the replay clock) and to give timestamps an explicit offset copied
+from the replay clock rather than assumed local time.
 
 Tool descriptions direct the model to discover unknown identifiers from
 unfiltered sensor events and copy exact `sensor_uri` and `property` values.
