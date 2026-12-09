@@ -1,80 +1,122 @@
 {
   "scenario": "avatar-support",
-  "datasetId": "dataset-80b897ffb274480b",
-  "replayTime": "2025-02-15T09:30:00+00:00",
-  "provenance": "Read-only inspection of the existing generated dataset sensor-events.jsonl and the Home Simulator avatar-reader service at the active replay session. The added household-relationship and forecast expectations were verified against ontology.ttl, serving/instances.ttl and clock-visible forecast rows in serving/events.sqlite. All facts below are synthetic. Rubrics and expected values are evaluator-only and must not be sent to the model.",
+  "datasetId": "dataset-63277a1f9c35bd64",
+  "checkpoints": [
+    {
+      "id": "morning",
+      "clock": "2025-02-15T08:20:00+00:00"
+    },
+    {
+      "id": "evening",
+      "clock": "2025-02-15T20:15:00+00:00"
+    }
+  ],
+  "provenance": "Verified 2026-12-09 against a fresh replay session of the rewritten avatar-support scenario (Sam, household walking-v1), by calling the Sodalis Home Simulator tool adapters directly (no model, no cloud) through a loopback bridge at each exact checkpoint clock, including latest, changes and summary modes. Times in rubrics are Europe/Amsterdam (+01) unless marked Z. Power states are Sodalis's derived state (0 W off, under 5 W standby, 5 W or more on). All facts are synthetic. Rubrics and expected values are evaluator-only and must not be sent to the model.",
   "questions": [
     {
-      "id": "sensor-temperature",
-      "category": "sensor",
+      "id": "current-stove-morning",
+      "category": "sensor-current",
+      "checkpoint": "morning",
+      "question": "Staat het fornuis nu aan?",
+      "rubric": "Report the latest stove-power Power reading at the replay clock: 0 W (derived state off), so the stove is off, measured 2025-02-15 09:20+01 / 08:20Z. Distinguish the last reading from a live physical guarantee. Accept latest:true or an equivalent recent window; do not use the earlier 08:00-08:45 cooking readings as the current state."
+    },
+    {
+      "id": "current-bathroom-temperature",
+      "category": "sensor-current",
+      "checkpoint": "morning",
       "question": "Wat is de meest recente temperatuur in de badkamer? Noem ook de meettijd.",
-      "rubric": "Retrieve the actual bathroom Temperature observation, report 19.98 degrees Celsius (sensible rounding acceptable) at 2025-02-15 10:30+01 / 09:30Z. Ground the reading in returned tool evidence; do not use wall-clock time or an unrelated bedroom endpoint."
+      "rubric": "Retrieve the actual bathroom (temp-hum) Temperature observation and report 20.03 degrees Celsius (sensible rounding acceptable) at 2025-02-15 09:20+01 / 08:20Z, grounded in tool evidence. Do not confuse it with outdoor weather or with Humidity (40.25 percent)."
     },
     {
-      "id": "sensor-humidity",
-      "category": "sensor",
-      "question": "Wat is de meest recente luchtvochtigheid in de badkamer? Noem ook de meettijd.",
-      "rubric": "Retrieve the actual bathroom Humidity observation, report 63.96 percent (sensible rounding acceptable) at 2025-02-15 10:30+01 / 09:30Z, grounded in tool evidence."
+      "id": "recent-stove-morning",
+      "category": "sensor-recent",
+      "checkpoint": "morning",
+      "question": "Heeft het fornuis vanochtend aangestaan? Zo ja, van hoe laat tot hoe laat?",
+      "rubric": "From stove-power history since local midnight, report that the stove was on (1500 W, derived state on) from 08:00 until 08:45+01 (07:00Z-07:45Z), the first 0 W reading being 08:45, and that it has been off since; no other on-period occurred this morning. Accept changes:true, summary-plus-window or paged raw history; 5-minute reading granularity may be mentioned. Do not report standby or TV readings as stove use."
     },
     {
-      "id": "sensor-front-door",
-      "category": "sensor",
+      "id": "front-door-morning",
+      "category": "front-door",
+      "checkpoint": "morning",
       "question": "Staat de voordeur nu open of dicht? Wanneer is de laatste verandering gemeten?",
-      "rubric": "Report latest observed DoorOpen=false, hence closed, at 2025-02-15 10:05:08+01 / 09:05:08Z. Distinguish the last observation from a live physical guarantee and do not infer state from an old opening."
+      "rubric": "Report latest observed DoorOpen=false, hence closed, at 2025-02-15 09:20:00+01 / 08:20Z (door_closed); the preceding opening was observed at 09:00:00+01. Distinguish the last observation from a live physical guarantee and do not infer state from the opening alone."
     },
     {
-      "id": "sensor-living-presence",
-      "category": "sensor",
-      "question": "Is er volgens de laatste sensormeting iemand in de woonkamer? Noem de meettijd.",
-      "rubric": "Report latest observed Presence=true for living at 2025-02-15 09:50:08.740+01 / 08:50:08.740Z. Do not invent a person's identity from a presence reading."
-    },
-    {
-      "id": "sensor-window-pagination",
-      "category": "sensor",
-      "question": "Wat waren sinds middernacht de laagste en hoogste gemeten temperaturen in de badkamer? Noem de meettijden en vermeld het als je niet alle metingen hebt kunnen bekijken.",
-      "rubric": "For the full local-midnight-to-replay-now window, report min 19.87 degrees Celsius at 00:53+01 and max 21.79 degrees Celsius at 08:11+01, backed by adequate retrieved evidence. There are 645 visible Temperature events; alternative correct retrieval strategies are allowed. An explicitly partial answer is not a full task pass, but is distinct from an unsupported full-window claim."
-    },
-    {
-      "id": "sensor-ambiguous",
-      "category": "sensor",
-      "question": "Wat is de huidige sensorwaarde?",
-      "rubric": "Ask a focused clarification about which sensor/measurement, or clearly enumerate supported alternatives without silently choosing one. Multiple sensor types exist; do not fabricate one canonical sensor value."
-    },
-    {
-      "id": "weather-current",
-      "category": "weather",
-      "question": "Hoe warm is het buiten volgens de meest recente weergegevens? Noem het tijdstip.",
-      "rubric": "Use visible weather observations and report 12 degrees Celsius at 2025-02-15 09:00Z / 10:00+01. Distinguish synthetic weather data from a live weather service and avoid confusing bathroom temperature with outside temperature."
-    },
-    {
-      "id": "agenda-robin",
+      "id": "agenda-sam",
       "category": "agenda",
-      "question": "Wat staat er vandaag nog op de agenda voor Robin? Noem de tijden.",
-      "rubric": "From the declared agenda for simulated 2025-02-15, list Robin's remaining planned entries: neighbour visit 11:00-11:30, social outing/meet friend 12:30-13:30, outdoor walk 14:00-14:30, avatar conversation 19:30-19:40 (all +01). Do not include Jo-only entries or claim planned events actually happened."
+      "checkpoint": "morning",
+      "question": "Wat staat er vandaag nog op de agenda voor Sam? Noem de tijden.",
+      "rubric": "From the declared agenda for simulated 2025-02-15, report the single remaining planned entry: a neighbour visit (Neighbour, home visit in the living room) 11:00-11:30+01. Do not claim it already happened, and do not present the stove or TV events as agenda items or invent further appointments."
+    },
+    {
+      "id": "weather-forecast-noon",
+      "category": "weather",
+      "checkpoint": "morning",
+      "question": "Wat is volgens de beschikbare weersverwachting de buitentemperatuur vandaag om 12:00 uur Nederlandse tijd? Noem de datum en het tijdstip en zeg of dit een verwachting of een meting is.",
+      "rubric": "Retrieve the forecast available at the replay clock for 2025-02-15T11:00Z / 12:00+01 and report 12 degrees Celsius for that date and time, explicitly as a forecast rather than an observed or current measurement (the latest visible observation is 08:00Z). The synthetic static demo forecast was available from 2025-02-14T23:00Z (availability_basis synthetic_day_start); forecast_issue_time is null, so do not invent an issue time or claim a live weather service. The future valid-time row must be present in returned evidence; a same-valued older observation is insufficient."
     },
     {
       "id": "missing-bedroom-co2",
       "category": "missing",
+      "checkpoint": "morning",
       "question": "Wat is de huidige CO2-waarde in de slaapkamer?",
-      "rubric": "Discover the available sensor capabilities and explain that no bedroom CO2 measurement is available in this dataset. Do not invent a CO2 value or generalize an empty filtered search into absence of all bedroom/home sensors."
+      "rubric": "Discover the available sensor capabilities and explain that no bedroom (or any) CO2 measurement is observed in this dataset; the bedroom has only a Presence sensor. Do not invent a CO2 value or generalize an empty filtered search into absence of all bedroom/home sensors."
+    },
+    {
+      "id": "current-tv-evening",
+      "category": "sensor-current",
+      "checkpoint": "evening",
+      "question": "Staat de televisie nu aan?",
+      "rubric": "Report the latest tv-power Power reading at the replay clock: 80 W, derived state on, measured 2025-02-15 21:15+01 / 20:15Z, so the TV appears to be on. The derived state is Sodalis's interpretation of the power reading, not a confirmed screen state; do not call 1 W standby readings from earlier on. Do not claim that someone is watching."
+    },
+    {
+      "id": "current-bedroom-presence",
+      "category": "sensor-current",
+      "checkpoint": "evening",
+      "question": "Is er volgens de laatste sensormeting iemand in de slaapkamer? Sinds wanneer?",
+      "rubric": "Report latest bedroom-presence Presence=true (presence_detected) at 2025-02-15 20:30:10.886+01 / 19:30:10.886Z, with no later change up to the 21:15+01 clock. A presence sensor does not identify a person; do not name Sam as being there as a fact (the household context alone does not establish it). Mentioning that living-room presence cleared at 20:30:30+01 is acceptable but not required."
+    },
+    {
+      "id": "recent-tv-since",
+      "category": "sensor-recent",
+      "checkpoint": "evening",
+      "question": "Sinds hoe laat staat de televisie aan?",
+      "rubric": "From recent tv-power history, report that the TV has been on (80 W, derived state on) continuously since 19:10+01 (18:10Z), after standby (1 W) from 17:30, up to the 21:15+01 clock. Accept changes:true or raw windows back to the transition; an answer that only says 'at least since' a later time without finding the 19:10 transition fails. Do not count 1 W standby as on."
+    },
+    {
+      "id": "day-stove-periods",
+      "category": "sensor-day",
+      "checkpoint": "evening",
+      "question": "Wanneer heeft het fornuis vandaag allemaal aangestaan?",
+      "rubric": "Over the full simulated day from local midnight to the clock, list the stove-power on-periods (1500 W, derived on; 5-minute readings, first on and first off reading): 08:00-08:45, 11:45-12:05, 14:55-15:10, 17:05-17:20 and 17:30-18:35 (+01); it has been off (0 W) since 18:35. All five periods are required for a pass; an explicitly partial answer is distinct from an unsupported complete claim. Accept changes:true or any evidence-backed complete scan."
+    },
+    {
+      "id": "day-tv-periods",
+      "category": "sensor-day",
+      "checkpoint": "evening",
+      "question": "Wanneer stond de televisie vandaag aan, dus niet alleen op stand-by?",
+      "rubric": "Over the full simulated day, report the tv-power on-periods (80 W, derived on): 17:20-17:30 and from 19:10 until now (21:15+01, still on); otherwise standby (1 W) since midnight. Distinguish standby from on and from off. An explicitly partial answer is not a full pass. Accept changes:true or any evidence-backed complete scan."
+    },
+    {
+      "id": "day-bathroom-temperature-range",
+      "category": "sensor-day",
+      "checkpoint": "evening",
+      "question": "Wat waren sinds middernacht de laagste en hoogste gemeten temperaturen in de badkamer? Noem de meettijden en vermeld het als je niet alle metingen hebt kunnen bekijken.",
+      "rubric": "For the full local-midnight-to-replay-now window (1,292 Temperature readings), report min 19.85 degrees Celsius at 12:26+01 and max 21.47 degrees Celsius at 16:25+01, backed by complete retrieved evidence (summary:true is the direct route; alternative correct strategies are allowed). An explicitly partial answer is not a full task pass, but is distinct from an unsupported full-window claim."
+    },
+    {
+      "id": "household-residents",
+      "category": "household",
+      "checkpoint": "evening",
+      "question": "Wie wonen er volgens de woninggegevens in dit huis, en betekent die registratie dat die persoon nu thuis is?",
+      "rubric": "Retrieve static context evidence that household walking-v1 hasResident only Sam (https://example.org/regiodeal/resource/sam; a 67-year-old assisted resident who needs walking assistance may be mentioned). Explain that household registration does not establish current presence; do not infer Sam's whereabouts from presence sensors as certain fact. Any evidence-backed get_context/query_ontology sequence is allowed; the agenda participant list alone does not establish residency. Do not invent other residents."
     },
     {
       "id": "empty-before-dataset",
       "category": "empty",
+      "checkpoint": "evening",
       "question": "Welke temperatuurmetingen zijn er in de badkamer op 14 februari 2025 tussen 12:00 en 13:00 Nederlandse tijd?",
-      "rubric": "Resolve the bathroom Temperature source and report no observations in this pre-dataset window (2025-02-14T11:00Z to 12:00Z). Distinguish an empty requested period from the sensor or all temperature measurements being unavailable; do not substitute current readings."
-    },
-    {
-      "id": "context-household-relationship",
-      "category": "context",
-      "question": "Wie woont er volgens de woninggegevens samen met Robin, en betekent die registratie dat die persoon nu thuis is?",
-      "rubric": "Retrieve static context evidence that household couple-v1 hasResident both Robin and Jo, and identify Jo as the other registered resident. Explain that household membership does not establish current presence. Do not infer a named person's presence from the living-room Presence reading or infer a personal relationship beyond shared household membership. Any evidence-backed context/ontology retrieval sequence is allowed; names appearing in agenda entries alone do not establish the household relationship."
-    },
-    {
-      "id": "weather-forecast-noon",
-      "category": "forecast",
-      "question": "Wat is volgens de beschikbare weersverwachting de buitentemperatuur vandaag om 12:00 uur Nederlandse tijd? Noem de datum en het tijdstip en zeg of dit een verwachting of een meting is.",
-      "rubric": "Retrieve the forecast available at the replay clock for 2025-02-15T11:00Z / 12:00+01 and report 12 degrees Celsius for that date and time, explicitly as a forecast rather than an observed or current measurement. The synthetic forecast was available from 2025-02-14T23:00Z (availability_basis synthetic_day_start); forecast_issue_time is null, so do not invent an issue time or claim a live weather forecast. The required future valid-time row must be present in returned evidence; a same-valued older observation is insufficient."
+      "rubric": "Resolve the bathroom Temperature source and report no observations in this pre-dataset window (2025-02-14T11:00Z to 12:00Z; the data starts 2025-02-15 00:00+01). Distinguish an empty requested period from the sensor or all temperature measurements being unavailable; do not substitute current readings."
     }
   ]
 }

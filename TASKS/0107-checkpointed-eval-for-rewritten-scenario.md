@@ -1,6 +1,6 @@
 # 0107 Checkpointed benchmark for the rewritten scenario
 
-Status: todo
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: evaluation, docs
@@ -38,3 +38,17 @@ scenario, as decided in the spec revision. Local only: no Azure invocation
 - `pnpm test`, `pnpm typecheck`, `pnpm build` pass.
 
 ## Agent Notes
+
+- 2026-12-09: The manifest now declares `checkpoints` (`morning`
+  `2025-02-15T08:20:00+00:00`, `evening` `2025-02-15T20:15:00+00:00`) and each
+  question a `checkpoint`. The eval plans only questions whose checkpoint clock
+  equals `--clock` exactly, lists the rest as `notApplicable`, sizes the
+  envelope from the selection (7 questions/56 calls morning, 8/64 evening) and
+  refuses unmatched clocks (including the `Z` spelling). Dataset/handoff match,
+  preflight, fresh sessions and the digest are unchanged. The 15 rubrics were
+  verified on `dataset-63277a1f9c35bd64` in a fresh session by calling the
+  Sodalis adapters through a loopback bridge (latest, changes, summary,
+  context, ontology, weather, agenda); no model or cloud call, no `--execute`.
+  No eval-plan test file exists, so per ADR 0006 the plan was checked by hand
+  with a mock `.env`. The probe session is left advanced to 20:15Z; a real
+  evaluation needs a fresh session.
