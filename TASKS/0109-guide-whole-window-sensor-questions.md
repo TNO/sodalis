@@ -52,3 +52,7 @@ bridge and the Home Simulator MCP stay unchanged. Budgets are unchanged.
   for windows up to now, and to copy the replay clock's offset. Raw history
   with `has_more: true` carries `partial_evidence` (tested present/absent
   through the tool). Bridge, MCP and budgets unchanged; no cloud runs.
+- 2026-12-09: One exploratory Azure pass of 0108 + 0109 scored 11/15, against
+  13/15 for 0108 alone. The temperature range now passes via `summary`, but
+  the model ignored `partial_evidence` once, and two regressions expose
+  adapter gaps from 0106. Not promoted.

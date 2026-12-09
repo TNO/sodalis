@@ -1,6 +1,6 @@
 # Home Simulator tool-use tuning
 
-- Status: rewritten scenario (2026-12-09): baseline 11/15, unknown-identifier feedback candidate 13/15 (exploratory, one pass each); earlier scenario: event-first index 8/10, expanded set 9/12
+- Status: rewritten scenario (2026-12-09): baseline 11/15, candidate 0108 13/15, candidate 0108+0109 11/15 (exploratory, one pass each, inconclusive); earlier scenario: event-first index 8/10, expanded set 9/12
 - Date: 2026-11-25
 - Spec: [0098](../../TASKS/0098-home-simulator-harness-tuning-spec.md)
 - Execution: [0099](../../TASKS/0099-home-simulator-first-tuning-cycle.md)
@@ -773,6 +773,41 @@ variation, not evidence for 0108.
 This is a single exploratory pass, not a confirmation checkpoint. Do not
 promote 0108 on this evidence alone; it remains merged on the integration
 branch pending confirmation.
+
+### Second intervention: whole-window guidance (0109)
+
+[0109](../../TASKS/0109-guide-whole-window-sensor-questions.md) targeted the
+remaining category. It updated the descriptions: use `summary`/`changes`
+for whole-window questions, omit `end` for windows up to now, and copy the
+replay clock's offset. It also added a `partial_evidence` reason to raw
+history pages with `has_more: true`.
+
+One pass of the combined candidate (`9571394`, 0108 + 0109) scored **11/15**:
+6/7 in the morning and 5/8 in the evening. That's 46 recorded provider
+contexts, bringing the cycle's total to 125.
+
+- **Improved:** the temperature range now passes completely via
+  `summary: true`, the first time in any run.
+- **recent-stove failed again:** the model paged raw history and ignored
+  `partial_evidence`.
+- **Regressions on questions that previously passed:**
+  - *day-stove-periods:* an unfiltered full-day `changes` call hit the
+    2,000-reading cap. After narrowing, the stove series was dropped for
+    result size with only `truncated: true`, and the model said there was no
+    stove data.
+  - *recent-tv-since:* the model read the `changes` window's first reading
+    (the starting state at 19:15) as the moment the TV came on (19:10).
+- **household failed:** the model guessed `entity_uri: "home"`. The 0108
+  candidates covered only the first 50 entities, and the model gave up.
+
+Across three single passes the totals were 11, 13 and 11 out of 15, and
+individual answers varied between runs. **Neither candidate is promoted on
+this evidence.** Two of the regressions do expose deterministic adapter gaps
+from 0106 that can be fixed and verified locally, without a model:
+
+- A `changes` series does not distinguish the window's starting state from
+  real transitions.
+- A series dropped for result size is not named.
 
 ### Next steps
 
