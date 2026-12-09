@@ -480,7 +480,7 @@ describe("Home Simulator assistant tools", () => {
       ? { entities: [entity("e0", ["urn:t"])], has_more: true, next_offset: 1 } : 503,
       [0], [0, 1], /offset 1 could not be read/, 1],
     ["the page cap", (offset: number) => ({ entities: [entity(`e${offset}`, ["urn:t"])], has_more: true, next_offset: offset + 1 }),
-      [0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7], /cap of 400/, 8],
+      [0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7], /cap of 8 pages \(8 listed entities\)/, 8],
   ] as const)("reports an incomplete candidate scan after %s while keeping earlier candidates", async (_, page, offsets, requested, reason, next) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const h = await setup();

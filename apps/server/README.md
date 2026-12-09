@@ -454,7 +454,7 @@ When the Home Simulator rejects a `get_context` `entity_uri` as not present,
 the result stays `invalid_arguments` and gains `candidates` (`uri`, `label` and
 type IRIs), and the reason says to copy one `uri` exactly. The candidates come
 from the unfiltered listing, paged with `limit: 50` and `next_offset` up to
-eight pages (400 entities); `listed_entities` counts the unique entities read.
+eight pages (at most 400 entities, fewer when pages are short); `listed_entities` counts the unique entities read.
 The whole feedback stays within 12,000 JSON characters. If every candidate
 fits, all are returned in listing order. Otherwise `candidates_truncated` is
 true and a deterministic, type-diverse subset is returned: type groups

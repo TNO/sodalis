@@ -522,7 +522,7 @@ async function scanContext(bridge: HomeSimulatorBridge, signal: AbortSignal): Pr
     offset = next;
   }
   return { entities: entities(), complete: false, nextOffset: offset,
-    reason: `The candidate scan stopped at its cap of ${CONTEXT_SCAN.pages * CONTEXT_SCAN.pageSize} listed entities; later entities were not checked and are not known to be absent.` };
+    reason: `The candidate scan stopped at its cap of ${CONTEXT_SCAN.pages} pages (${byUri.size} listed entities); later entities were not checked and are not known to be absent.` };
 }
 
 const CONTINUATION = "To see every entity, omit entity_uri and call get_context with offset 0, then repeat with offset set to next_offset while has_more is true.";
