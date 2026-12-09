@@ -48,3 +48,4 @@ existing budgets. Uses the compact event shape and derived power state from
   Over 2,000 readings or a bad continuation is `incomplete`; mixing modes or
   using `latest`/`after_sequence` is `invalid_arguments`. A full stove day
   (288 readings) reduces to 12 entries. Budgets and the bridge are unchanged.
+- 2026-12-09: Review fix: each series is sorted by parsed `timestamp`, then `sequence`, before deriving changes/summaries, so late-arriving readings keep measurement order (the bridge window still filters by arrival).

@@ -496,6 +496,24 @@ describe("Home Simulator assistant tools", () => {
       ] })]);
     });
 
+    it("orders changes and summaries by measurement time when a reading arrives late", async () => {
+      const h = await setup(END_OF_DAY);
+      const reading = (time: string, value: number, sequence: number) => ({
+        ...stoveDay()[0]!, timestamp: `2025-02-15T${time}:00+01:00`, value, sequence,
+      });
+      serveHistory(h, [reading("08:00", 0, 1), reading("08:10", 0, 2), reading("08:05", 1500, 3)]);
+      const changes = await call(h.tools, "query_sensor_data", { property: "Power", changes: true, start: "2025-02-15T00:00:00+01:00" });
+      expect(changes.series).toEqual([expect.objectContaining({ count: 3, changes: [
+        { timestamp: "2025-02-15T08:00:00+01:00", value: 0, state: "off", sequence: 1 },
+        { timestamp: "2025-02-15T08:05:00+01:00", value: 1500, state: "on", sequence: 3 },
+        { timestamp: "2025-02-15T08:10:00+01:00", value: 0, state: "off", sequence: 2 },
+      ] })]);
+      const summary = await call(h.tools, "query_sensor_data", { property: "Power", summary: true, start: "2025-02-15T00:00:00+01:00" });
+      expect(summary.series).toEqual([expect.objectContaining({
+        last: { timestamp: "2025-02-15T08:10:00+01:00", value: 0, state: "off", sequence: 2 },
+      })]);
+    });
+
     it("keeps an empty window as no_data with source feedback", async () => {
       const h = await setup();
       serveHistory(h, []);
