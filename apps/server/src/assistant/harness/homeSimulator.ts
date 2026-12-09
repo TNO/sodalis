@@ -127,7 +127,8 @@ export interface HomeSimulatorSource {
   readonly simulationTime: string | undefined;
 }
 
-const Timestamp = Type.String({ minLength: 1, maxLength: 40, description: "Timezone-aware ISO 8601 timestamp." });
+const TIMESTAMP_DESCRIPTION = "ISO 8601 timestamp with an explicit offset copied from the replay clock; do not assume local time.";
+const timestamp = (description = TIMESTAMP_DESCRIPTION) => Type.String({ minLength: 1, maxLength: 40, description });
 const Limit = Type.Optional(Type.Integer({ minimum: 1, maximum: 50 }));
 const Offset = Type.Optional(Type.Integer({ minimum: 0, maximum: 1_000_000 }));
 const sensorParameters = Type.Object({
@@ -139,8 +140,8 @@ const sensorParameters = Type.Object({
     minLength: 1, maxLength: 300,
     description: "Exact case-sensitive property copied from a returned sensor event. Omit to discover properties.",
   })),
-  start: Type.Optional(Timestamp),
-  end: Type.Optional(Timestamp),
+  start: Type.Optional(timestamp()),
+  end: Type.Optional(timestamp(`${TIMESTAMP_DESCRIPTION} Omit for windows up to now; it defaults to the replay clock.`)),
   after_sequence: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
   latest: Type.Optional(Type.Boolean({
     description: "When true, return the latest reading by timestamp per matching sensor and property at the replay clock. Cannot combine with start, after_sequence or an end before the replay clock. Omit for ordinary history.",
@@ -149,7 +150,7 @@ const sensorParameters = Type.Object({
     description: "When true, scan the whole start/end window and return per sensor/property its first reading, each reading whose state differs from the previous one (derived state for watt Power, raw value otherwise) and its last reading. Use for when something was on, opened or changed over hours or a day. Cannot combine with summary, latest or after_sequence.",
   })),
   summary: Type.Optional(Type.Boolean({
-    description: "When true, scan the whole start/end window and return per sensor/property the reading count, first and last readings and, for numeric values, min and max with their timestamps. Cannot combine with changes, latest or after_sequence.",
+    description: "When true, scan the whole start/end window and return per sensor/property the reading count, first and last readings and, for numeric values, min and max with their timestamps. Use for min, max, count, first or last over a period. Cannot combine with changes, latest or after_sequence.",
   })),
   limit: Type.Optional(Type.Integer({
     minimum: 1, maximum: 50,
@@ -280,6 +281,8 @@ function isLater(left: string, right: string): boolean {
   const precision = Math.max(a.length, b.length);
   return a.padEnd(precision, "0") > b.padEnd(precision, "0");
 }
+
+const PARTIAL_EVIDENCE_REASON = "This page covers only part of the window; it is not evidence that a value never occurred. For whole-window questions use summary or changes.";
 
 const LATEST_ARGUMENTS_REASON = "Latest readings are at the replay clock: latest=true accepts only sensor_uri, property, limit and an end not before the replay clock. For past windows use start/end without latest.";
 
@@ -501,7 +504,7 @@ export const SENSOR_IDENTIFIER_QUERY = "PREFIX app: <https://example.org/regiode
   "BIND(STRAFTER(STR(?observed), STR(app:)) AS ?property) OPTIONAL { ?target rdfs:label ?label } }";
 
 const descriptions: Record<SimulatorToolName, string> = {
-  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. A sensor_uri or property never observed up to the replay clock returns invalid_arguments with source_feedback.sources to copy from; that is not proof the device is absent. Other empty filtered lookups include source feedback from visible observations. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. For hours or a whole day use changes=true (when states changed: on/off periods, openings) or summary=true (count, first, last, min, max): each scans the whole start/end window and returns series per sensor/property, or incomplete when the window is too large to scan; narrow it then. End is clamped to the replay clock. Each event has sensor_uri, target_uri, property, timestamp, value, unit, event_type and sequence. A watt Power reading also has state, Sodalis's interpretation of the raw value (kept as value), not a simulator reading: off at 0 W, standby above 0 and under 5 W, on at 5 W or more.",
+  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. A sensor_uri or property never observed up to the replay clock returns invalid_arguments with source_feedback.sources to copy from; that is not proof the device is absent. Other empty filtered lookups include source feedback from visible observations. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. For hours or a whole day use summary=true for min, max, count, first or last, or changes=true for when something was on, open or changed, not raw pages: each scans the whole start/end window and returns series per sensor/property, or incomplete when the window is too large to scan; narrow it then. End is clamped to the replay clock; omit it for windows up to now. Give timestamps an explicit offset copied from the replay clock, not assumed local time. Each event has sensor_uri, target_uri, property, timestamp, value, unit, event_type and sequence. A watt Power reading also has state, Sodalis's interpretation of the raw value (kept as value), not a simulator reading: off at 0 W, standby above 0 and under 5 W, on at 5 W or more.",
   get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. An entity_uri that is not present returns invalid_arguments with candidates (uri and label): copy one uri exactly, or list entities. Page with offset and next_offset.",
   query_ontology: "Query the static Home Simulator context ontology with local read-only SPARQL SELECT or ASK only, without inference. Other queries are refused as invalid_arguments. SELECT rows are bounded; narrow the query when truncated.",
   query_weather: "Read Home Simulator weather available at the replay clock: observations by default, or forecasts (which may describe future valid times). Oldest first; page with offset and next_offset. The first row is not necessarily latest, especially when has_more is true. Availability is not wall-clock freshness.",
@@ -565,13 +568,15 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
         const data = name === "query_sensor_data"
           ? { ...result.data, events: (result.data.events as Record<string, unknown>[]).map(compactSensorEvent) }
           : result.data;
-        const bounded = boundedResult(name, data, args);
+        const bounded: Record<string, unknown> = boundedResult(name, data, args);
         if (name === "query_sensor_data" && bounded.status === "no_data" &&
             (args.sensor_uri !== undefined || args.property !== undefined)) {
           return withBoundedSensorFeedback(bounded,
             sensorSourceFeedback(await source.bridge.readLatest(callSignal), args, source.simulationTime));
         }
-        return bounded;
+        return name === "query_sensor_data" && bounded.has_more === true
+          ? { ...bounded, partial_evidence: PARTIAL_EVIDENCE_REASON }
+          : bounded;
       });
     },
   }));

@@ -1,6 +1,6 @@
 # 0109 Guide whole-window sensor questions to changes and summary
 
-Status: todo
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant
@@ -46,3 +46,9 @@ bridge and the Home Simulator MCP stay unchanged. Budgets are unchanged.
 - `pnpm test`, `pnpm typecheck`, `pnpm build` pass.
 
 ## Agent Notes
+
+- 2026-12-09: Done. `query_sensor_data` descriptions now steer min/max/count/
+  first/last to `summary` and on/open/changed to `changes`, say to omit `end`
+  for windows up to now, and to copy the replay clock's offset. Raw history
+  with `has_more: true` carries `partial_evidence` (tested present/absent
+  through the tool). Bridge, MCP and budgets unchanged; no cloud runs.

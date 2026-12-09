@@ -253,6 +253,26 @@ describe("Home Simulator assistant tools", () => {
     expect(result).toMatchObject({ has_more: true, truncated: true, next_after_sequence: visible.at(-1)!.sequence });
   });
 
+  it("marks a raw history page with more readings as partial evidence for its window", async () => {
+    const h = await setup();
+    const event = reading("https://example.org/tv-plug", "https://example.org/tv", "Power", { value: 0, unit: "watt" });
+    h.replies.set("/tools/query_sensor_data", { body: {
+      events: [event], has_more: true, next_after_sequence: 1, through: SIMULATION_TIME, clock: "received_at",
+    } });
+    const partial = await call(h.tools, "query_sensor_data", { start: "2025-02-15T00:00:00+01:00" });
+    expect(partial).toMatchObject({ status: "ok", has_more: true, next_after_sequence: 1 });
+    expect(partial.partial_evidence).toBe(
+      "This page covers only part of the window; it is not evidence that a value never occurred. " +
+      "For whole-window questions use summary or changes.");
+
+    h.replies.set("/tools/query_sensor_data", { body: {
+      events: [event], has_more: false, next_after_sequence: 1, through: SIMULATION_TIME, clock: "received_at",
+    } });
+    const whole = await call(h.tools, "query_sensor_data", { start: "2025-02-15T01:00:00+01:00" });
+    expect(whole).toMatchObject({ status: "ok", has_more: false });
+    expect(whole).not.toHaveProperty("partial_evidence");
+  });
+
   it("returns a two-hour window of 5-minute power readings as compact events in one result", async () => {
     const h = await setup();
     const prefix = "https://example.org/regiodeal/resource/apartment-v1/";
