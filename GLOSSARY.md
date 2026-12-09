@@ -80,6 +80,14 @@ _Avoid_: Simulator (alone)
 The separately owned `home_simulator` project, which replays a generated dataset of sensor readings, context, weather and agenda through its MCP workflow. Its replay is read-only: dialogue cannot change it.
 _Avoid_: Simulator (alone), simulator MCP
 
+**Scenario**:
+The Home Simulator's named, authored plan for a simulated home: household, floor plan, sensors, days and scripted events. Editing it keeps its name.
+_Avoid_: Plan, setup
+
+**Dataset**:
+The replay data the Home Simulator generates from a scenario, identified by a digest of its inputs, so unchanged inputs give the same dataset. Sodalis holds no dataset of its own.
+_Avoid_: Replay data (alone), job
+
 **Replay session**:
 One run through a dataset of the Home Simulator, with its own clock and cursors, from which Sodalis reads only what the clock has reached.
 _Avoid_: Simulation run

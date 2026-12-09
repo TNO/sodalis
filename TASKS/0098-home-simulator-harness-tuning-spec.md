@@ -1,11 +1,15 @@
 # 0098 Spec: Iterative Home Simulator tool-use tuning
 
-Status: done
+Status: in-progress (revision 2026-12-09)
 Type: spec
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant, evaluation
 Depends on: none
+Tickets (revision 2026-12-09): [0104](0104-generate-home-simulator-dataset-on-start.md),
+[0105](0105-compact-sensor-events-and-power-state.md),
+[0106](0106-change-only-and-summary-sensor-history.md),
+[0107](0107-checkpointed-eval-for-rewritten-scenario.md)
 
 ## Problem Statement
 
@@ -216,6 +220,83 @@ without voice or UI. No new evaluation-only production seam is required.
 - The first cycle is complete: grounded success improved from 3/30 to 21/30,
   final review findings were fixed, and local test, typecheck, and build gates
   passed. The first cycle's 80 authorized question submissions were used.
+
+## Revision 2026-12-09: rewritten `avatar-support` scenario
+
+Settled in a grilling session on 2026-12-09; the original decisions above still
+apply unless replaced here.
+
+### Problem
+
+Home Simulator commit `2f84f6c` (2026-11-30) rewrote the `avatar-support`
+**scenario** under the same name: one resident (Sam, household `walking-v1`),
+three days, and new `stove-power`, `tv-power` (`Power`, watt; every 5 minutes),
+`bedroom-presence` and `bathroom-presence` (`Presence`, boolean) sensors.
+Sodalis reused any registered **dataset** whose `metadata.plan` matched the
+scenario name, so the stale couple dataset kept being replayed and the new
+sensors never reached the companion; the new dataset now wins only because its
+digest ID happens to sort first. A local probe (no cloud) showed the five tools
+retrieve the new sensors once the new dataset is served, but a full day of
+5-minute readings needs about ten raw history calls against eight model turns,
+watt values carry no on/off meaning, and the benchmark manifest and rubrics
+describe the old household.
+
+Goal: when a user asks, the companion retrieves the new sensors' values for
+current state ("is the TV on?"), recent history ("since when?") and full-day
+history ("when was the stove on today?").
+
+### Decisions
+
+- **Dataset on start.** Every simulator-mode start asks the Home Simulator to
+  generate the scenario's dataset and replays the returned ID. The dataset ID
+  is a digest of its inputs, so an unchanged scenario returns the same dataset;
+  Sodalis keeps no dataset state and drops name-based reuse. Accept about 20 s
+  per start; record Home Simulator-side job-directory growth as an upstream
+  change-request note.
+- **Compact sensor events.** The Pi-facing sensor adapter always projects
+  events to sensor, property, target, timestamp, value, unit, event type and
+  sequence, so one bounded result holds a few hours of 5-minute readings.
+- **Derived power state.** For watt `Power` readings the adapter adds a
+  Sodalis-derived `state`: 0 W `off`, more than 0 and under 5 W `standby`,
+  5 W or more `on`. Raw values stay; the field is described as Sodalis's
+  interpretation. The rule is generic, not per appliance.
+- **Change-only and summary history.** Opt-in `changes: true` returns the
+  window's first reading, each reading whose state differs from the previous
+  one (derived state for power, raw value otherwise) and the window's last
+  reading. An opt-in summary returns, per sensor/property, the count, first
+  and last readings and, for numeric values, min and max with timestamps.
+  Both scan the complete window within the existing eight-page, 250-event cap
+  and tool timeout, or fail explicitly rather than answer partially. Current
+  state keeps using `latest: true`. Model-turn, tool-call and task budgets are
+  unchanged.
+- **Checkpointed benchmark.** Questions can be asked during the simulated day,
+  but the replay only stops at the scenario's interaction times and cannot
+  rewind. The manifest declares a checkpoint per question: morning
+  `2025-02-15T08:20:00+00:00` and evening `2025-02-15T20:15:00+00:00`, in one
+  fresh replay session. An evaluation invocation submits only the questions
+  whose checkpoint equals the bridge's exact clock; the operator advances
+  between invocations, and each invocation needs its own Azure consent.
+- **Replaced manifest.** Replace the manifest in place with 15 questions
+  grounded in the new dataset: four current-state, two recent-history and
+  three full-day sensor questions, one front-door, weather, agenda and
+  household question each, and two missing/empty cases. Old questions are
+  adapted to Sam's data where they still apply. Old results stay historical
+  and are not compared with new scores.
+
+### Out of scope (revision)
+
+- Home Simulator MCP changes; needed upstream changes are recorded as a
+  change-request note (dataset reuse without new job directories, scenario
+  revision in dataset metadata, explicit appliance on/off state).
+- Sodalis speaking on its own, for example to warn that the stove was left on.
+  Avatar-initiated prompts are deferred by
+  [ADR 0010](../docs/adr/0010-button-activation-without-wake-word.md) and
+  [0088](0088-avatar-prompt-scheduler.md), and spec
+  [0092](0092-home-simulator-mcp-spec.md) excludes triggering them from
+  replayed interactions. That future effort needs its own scope and
+  privacy/safety review; the derived power state and change-only history are
+  reusable groundwork for it.
+- Azure runs without per-invocation consent.
 
 ## Agent Notes
 
