@@ -111,7 +111,6 @@ In the Pi-facing Home Simulator adapter
   characters. The context listing is static, so the check ran at the
   session-start clock rather than the evening checkpoint. Tool description
   and `apps/server/README.md` updated; bridge, MCP and ontology unchanged.
-
 - 2026-12-09: Azure confirmation (3 repetitions per checkpoint, 128 recorded
   provider contexts) scored 37/45, the same as 0108–0110. Every
   household-residents run recovered from a guessed `entity_uri` by copying
