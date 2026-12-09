@@ -515,6 +515,9 @@ describe("Home Simulator assistant tools", () => {
         };
       } });
     }
+    function stoveReading(time: string, value: number, state: string) {
+      return { timestamp: `2025-02-15T${time}:00+01:00`, value, state, sequence: 1_000 + (minutes(time) / 5) * 3 };
+    }
     const history = (h: Awaited<ReturnType<typeof setup>>) => h.requests.filter(({ path }) => path === "/tools/query_sensor_data");
 
     it("reduces a full day of 5-minute power readings to its on/off periods", async () => {
@@ -527,14 +530,13 @@ describe("Home Simulator assistant tools", () => {
       expect(result).toMatchObject({ status: "ok", selection: "changes_per_sensor_property", truncated: false, has_more: false });
       expect(result.series).toEqual([{
         sensor_uri: `${prefix}stove-power`, target_uri: `${prefix}stove`, property: "Power", unit: "watt", count: 288,
+        initial: stoveReading("00:00", 0, "off"),
         changes: [
-          ["00:00", 0, "off"], ["08:00", 1500, "on"], ["08:45", 0, "off"], ["11:45", 1500, "on"], ["12:05", 0, "off"],
+          ["08:00", 1500, "on"], ["08:45", 0, "off"], ["11:45", 1500, "on"], ["12:05", 0, "off"],
           ["14:55", 1500, "on"], ["15:10", 0, "off"], ["17:05", 1500, "on"], ["17:20", 0, "off"],
-          ["17:30", 1500, "on"], ["18:35", 0, "off"], ["23:55", 0, "off"],
-        ].map(([time, value, state]) => {
-          const index = minutes(String(time)) / 5;
-          return { timestamp: `2025-02-15T${time}:00+01:00`, value, state, sequence: 1_000 + index * 3 };
-        }),
+          ["17:30", 1500, "on"], ["18:35", 0, "off"],
+        ].map(([time, value, state]) => stoveReading(String(time), Number(value), String(state))),
+        last: stoveReading("23:55", 0, "off"),
       }]);
       expect(history(h).map(({ body }) => [body.after_sequence, body.limit])).toEqual([[0, 250], [1_000 + 249 * 3, 250]]);
       expect(history(h)[0]!.body).toMatchObject({ sensor_uri: `${prefix}stove-power`, property: "Power", end: END_OF_DAY });
@@ -546,10 +548,53 @@ describe("Home Simulator assistant tools", () => {
       serveHistory(h, stoveDay().slice(0, 24));
       const result = await call(h.tools, "query_sensor_data", { property: "Power", changes: true, start: "2025-02-15T00:00:00+01:00" });
       expect(result).toMatchObject({ status: "ok", truncated: false });
-      expect(result.series).toEqual([expect.objectContaining({ count: 24, changes: [
-        { timestamp: "2025-02-15T00:00:00+01:00", value: 0, state: "off", sequence: 1_000 },
-        { timestamp: "2025-02-15T01:55:00+01:00", value: 0, state: "off", sequence: 1_069 },
-      ] })]);
+      expect(result).not.toHaveProperty("omitted");
+      expect(result.series).toEqual([expect.objectContaining({
+        count: 24, initial: stoveReading("00:00", 0, "off"), changes: [], last: stoveReading("01:55", 0, "off"),
+      })]);
+    });
+
+    it("reports the state at a window start that falls mid-state as initial, not as a change", async () => {
+      const h = await setup(END_OF_DAY);
+      serveHistory(h, stoveDay().filter(({ timestamp }) => timestamp >= "2025-02-15T08:15" && timestamp < "2025-02-15T09:01"));
+      const result = await call(h.tools, "query_sensor_data", { property: "Power", changes: true, start: "2025-02-15T08:15:00+01:00" });
+      expect(result.series).toEqual([expect.objectContaining({
+        count: 10, initial: stoveReading("08:15", 1500, "on"), changes: [stoveReading("08:45", 0, "off")],
+        last: stoveReading("09:00", 0, "off"),
+      })]);
+    });
+
+    it("names every series dropped for result size with how to request it", async () => {
+      const h = await setup(END_OF_DAY);
+      const flicker = stoveDay().map((event, index) => ({
+        ...event, sensor_uri: `${prefix}tv-power`, target_uri: `${prefix}tv`, value: index % 2 === 0 ? 0 : 80, sequence: event.sequence + 1,
+      }));
+      const steady = stoveDay().slice(0, 3).map((event) => ({ ...event, sensor_uri: `${prefix}lamp-power`, sequence: event.sequence + 2 }));
+      serveHistory(h, [...stoveDay(), ...flicker, ...steady].sort((a, b) => a.sequence - b.sequence));
+      const result = await call(h.tools, "query_sensor_data", { property: "Power", changes: true, start: "2025-02-15T00:00:00+01:00" });
+      expect(result).toMatchObject({
+        status: "ok", truncated: true,
+        omitted: [{ sensor_uri: `${prefix}tv-power`, property: "Power", count: 288 }],
+        omitted_reason: expect.stringMatching(/request.*sensor_uri and property/i),
+      });
+      expect((result.series as { sensor_uri: string }[]).map(({ sensor_uri }) => sensor_uri))
+        .toEqual([`${prefix}stove-power`, `${prefix}lamp-power`]);
+    });
+
+    it("names summary series dropped for result size", async () => {
+      const h = await setup(END_OF_DAY);
+      const events = Array.from({ length: 80 }, (_, index) => ({
+        ...stoveDay()[0]!, sensor_uri: `${prefix}plug-${index}-power`, sequence: index + 1,
+      }));
+      serveHistory(h, events);
+      const result = await call(h.tools, "query_sensor_data", { summary: true });
+      const listed = (result.series as { sensor_uri: string }[]).map(({ sensor_uri }) => sensor_uri);
+      const omitted = result.omitted as { sensor_uri: string; property: string; count: number }[];
+      expect(result).toMatchObject({ status: "ok", truncated: true, omitted_reason: expect.stringMatching(/sensor_uri and property/) });
+      expect(omitted.length).toBeGreaterThan(0);
+      expect(omitted).toContainEqual({ sensor_uri: `${prefix}plug-79-power`, property: "Power", count: 1 });
+      expect([...listed, ...omitted.map(({ sensor_uri }) => sensor_uri)].sort())
+        .toEqual(events.map(({ sensor_uri }) => sensor_uri).sort());
     });
 
     it("orders changes and summaries by measurement time when a reading arrives late", async () => {
@@ -559,11 +604,15 @@ describe("Home Simulator assistant tools", () => {
       });
       serveHistory(h, [reading("08:00", 0, 1), reading("08:10", 0, 2), reading("08:05", 1500, 3)]);
       const changes = await call(h.tools, "query_sensor_data", { property: "Power", changes: true, start: "2025-02-15T00:00:00+01:00" });
-      expect(changes.series).toEqual([expect.objectContaining({ count: 3, changes: [
-        { timestamp: "2025-02-15T08:00:00+01:00", value: 0, state: "off", sequence: 1 },
-        { timestamp: "2025-02-15T08:05:00+01:00", value: 1500, state: "on", sequence: 3 },
-        { timestamp: "2025-02-15T08:10:00+01:00", value: 0, state: "off", sequence: 2 },
-      ] })]);
+      expect(changes.series).toEqual([expect.objectContaining({
+        count: 3,
+        initial: { timestamp: "2025-02-15T08:00:00+01:00", value: 0, state: "off", sequence: 1 },
+        changes: [
+          { timestamp: "2025-02-15T08:05:00+01:00", value: 1500, state: "on", sequence: 3 },
+          { timestamp: "2025-02-15T08:10:00+01:00", value: 0, state: "off", sequence: 2 },
+        ],
+        last: { timestamp: "2025-02-15T08:10:00+01:00", value: 0, state: "off", sequence: 2 },
+      })]);
       const summary = await call(h.tools, "query_sensor_data", { property: "Power", summary: true, start: "2025-02-15T00:00:00+01:00" });
       expect(summary.series).toEqual([expect.objectContaining({
         last: { timestamp: "2025-02-15T08:10:00+01:00", value: 0, state: "off", sequence: 2 },

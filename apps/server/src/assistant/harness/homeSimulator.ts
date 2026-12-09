@@ -147,7 +147,7 @@ const sensorParameters = Type.Object({
     description: "When true, return the latest reading by timestamp per matching sensor and property at the replay clock. Cannot combine with start, after_sequence or an end before the replay clock. Omit for ordinary history.",
   })),
   changes: Type.Optional(Type.Boolean({
-    description: "When true, scan the whole start/end window and return per sensor/property its first reading, each reading whose state differs from the previous one (derived state for watt Power, raw value otherwise) and its last reading. Use for when something was on, opened or changed over hours or a day. Cannot combine with summary, latest or after_sequence.",
+    description: "When true, scan the whole start/end window and return per sensor/property initial (the state at the window start, not a change), changes (only readings whose state differs from the previous one: derived state for watt Power, raw value otherwise; empty when steady) and last. Use for when something was on, opened or changed over hours or a day. Cannot combine with summary, latest or after_sequence.",
   })),
   summary: Type.Optional(Type.Boolean({
     description: "When true, scan the whole start/end window and return per sensor/property the reading count, first and last readings and, for numeric values, min and max with their timestamps. Use for min, max, count, first or last over a period. Cannot combine with changes, latest or after_sequence.",
@@ -432,8 +432,11 @@ function seriesIdentity(first: Record<string, unknown>, count: number): Record<s
 
 function changeSeries(group: Record<string, unknown>[]): Record<string, unknown> {
   const stateOf = (event: Record<string, unknown>) => powerState(event) ?? JSON.stringify(event.value);
-  const changes = group.filter((event, index) => index === 0 || index === group.length - 1 || stateOf(event) !== stateOf(group[index - 1]!));
-  return { ...seriesIdentity(group[0]!, group.length), changes: changes.map(seriesReading) };
+  const changes = group.filter((event, index) => index > 0 && stateOf(event) !== stateOf(group[index - 1]!));
+  return {
+    ...seriesIdentity(group[0]!, group.length), initial: seriesReading(group[0]!),
+    changes: changes.map(seriesReading), last: seriesReading(group.at(-1)!),
+  };
 }
 
 function summarySeries(group: Record<string, unknown>[]): Record<string, unknown> {
@@ -450,7 +453,9 @@ function summarySeries(group: Record<string, unknown>[]): Record<string, unknown
   return series;
 }
 
-/** Lists the whole series that fit the result budget; a series is never cut. */
+const OMITTED_REASON = "These series did not fit in this result; they are not missing data. Request each with its sensor_uri and property.";
+
+/** Lists the whole series that fit the result budget and names the rest; a series is never cut. */
 function windowResult(events: Record<string, unknown>[], args: Record<string, unknown>): Record<string, unknown> {
   const mode = args.changes ? "changes" : "summary";
   const base: Record<string, unknown> = {
@@ -459,15 +464,20 @@ function windowResult(events: Record<string, unknown>[], args: Record<string, un
   };
   if (events.length === 0) return { ...base, status: "no_data", truncated: false, series: [] };
   const all = groupBySensorProperty(events).map(mode === "changes" ? changeSeries : summarySeries);
+  const named = (item: Record<string, unknown>) => ({ sensor_uri: item.sensor_uri, property: item.property, count: item.count });
+  const listing = (series: Record<string, unknown>[], omitted: Record<string, unknown>[]) =>
+    ({ ...base, series, ...(omitted.length === 0 ? {} : { omitted, omitted_reason: OMITTED_REASON }) });
   const series: Record<string, unknown>[] = [];
-  for (const item of all) {
-    if (JSON.stringify({ ...base, series: [...series, item] }).length > 14_000) break;
-    series.push(item);
-  }
+  const omitted: Record<string, unknown>[] = [];
+  all.forEach((item, index) => {
+    const rest = all.slice(index + 1).map(named);
+    if (JSON.stringify(listing([...series, item], [...omitted, ...rest])).length > 14_000) omitted.push(named(item));
+    else series.push(item);
+  });
   if (series.length === 0) {
     return { status: "incomplete", reason: "The window has too many changes for one result; narrow it with sensor_uri, property or a shorter start/end window." };
   }
-  return { ...base, status: "ok", truncated: series.length < all.length, series };
+  return { ...listing(series, omitted), status: "ok", truncated: omitted.length > 0 };
 }
 
 const CANDIDATE_BUDGET = 12_000;
@@ -504,7 +514,7 @@ export const SENSOR_IDENTIFIER_QUERY = "PREFIX app: <https://example.org/regiode
   "BIND(STRAFTER(STR(?observed), STR(app:)) AS ?property) OPTIONAL { ?target rdfs:label ?label } }";
 
 const descriptions: Record<SimulatorToolName, string> = {
-  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. A sensor_uri or property never observed up to the replay clock returns invalid_arguments with source_feedback.sources to copy from; that is not proof the device is absent. Other empty filtered lookups include source feedback from visible observations. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. For hours or a whole day use summary=true for min, max, count, first or last, or changes=true for when something was on, open or changed, not raw pages: each scans the whole start/end window and returns series per sensor/property, or incomplete when the window is too large to scan; narrow it then. End is clamped to the replay clock; omit it for windows up to now. Give timestamps an explicit offset copied from the replay clock, not assumed local time. Each event has sensor_uri, target_uri, property, timestamp, value, unit, event_type and sequence. A watt Power reading also has state, Sodalis's interpretation of the raw value (kept as value), not a simulator reading: off at 0 W, standby above 0 and under 5 W, on at 5 W or more.",
+  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. A sensor_uri or property never observed up to the replay clock returns invalid_arguments with source_feedback.sources to copy from; that is not proof the device is absent. Other empty filtered lookups include source feedback from visible observations. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. For hours or a whole day use summary=true for min, max, count, first or last, or changes=true for when something was on, open or changed, not raw pages: each scans the whole start/end window and returns series per sensor/property, or incomplete when the window is too large to scan; narrow it then. Series that do not fit are listed in omitted; request each with its sensor_uri and property. End is clamped to the replay clock; omit it for windows up to now. Give timestamps an explicit offset copied from the replay clock, not assumed local time. Each event has sensor_uri, target_uri, property, timestamp, value, unit, event_type and sequence. A watt Power reading also has state, Sodalis's interpretation of the raw value (kept as value), not a simulator reading: off at 0 W, standby above 0 and under 5 W, on at 5 W or more.",
   get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. An entity_uri that is not present returns invalid_arguments with candidates (uri and label): copy one uri exactly, or list entities. Page with offset and next_offset.",
   query_ontology: "Query the static Home Simulator context ontology with local read-only SPARQL SELECT or ASK only, without inference. Other queries are refused as invalid_arguments. SELECT rows are bounded; narrow the query when truncated.",
   query_weather: "Read Home Simulator weather available at the replay clock: observations by default, or forecasts (which may describe future valid times). Oldest first; page with offset and next_offset. The first row is not necessarily latest, especially when has_more is true. Availability is not wall-clock freshness.",

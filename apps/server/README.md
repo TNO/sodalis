@@ -395,10 +395,10 @@ unchanged.
 
 For hours or a whole day, `query_sensor_data` accepts one of two opt-in window
 modes instead of paging raw history. `changes: true` returns, per
-sensor/property, the window's first reading, each reading whose state differs
-from the previous one (the derived `state` for watt `Power`, the raw `value`
-otherwise) and the window's last reading, so a window without changes still
-shows its steady state. `summary: true` returns, per sensor/property, `count`,
+sensor/property, `initial` (the state at the window start, which is not a
+transition), `changes` (only readings whose state differs from the previous
+one: the derived `state` for watt `Power`, the raw `value` otherwise) and
+`last`; a steady window has an empty `changes` list. `summary: true` returns, per sensor/property, `count`,
 `first` and `last` readings and, for numeric values, `min` and `max` with their
 timestamps. Both answer as `selection: "changes_per_sensor_property"` or
 `"summary_per_sensor_property"`, with `start`, `through` (the clamped end),
@@ -408,8 +408,10 @@ timestamps. Both answer as `selection: "changes_per_sensor_property"` or
 window through at most eight bridge history pages of 250 events within the
 ordinary tool timeout. A larger window or an unusable continuation is
 `incomplete` with a reason to narrow `sensor_uri`, `property` or the window,
-never a partial answer. Only whole series that fit the result bound are listed,
-with `truncated: true` if any is omitted. An empty window is `no_data` (with
+never a partial answer. Only whole series that fit the result bound are listed;
+any other series is named in `omitted` (`sensor_uri`, `property`, `count`) with
+`truncated: true` and an `omitted_reason` saying to request each with its
+`sensor_uri` and `property`. An empty window is `no_data` (with
 source feedback when filtered), unless the filter was never observed (below). `limit` is ignored; combining the two modes,
 or either with `latest` or `after_sequence`, is `invalid_arguments` with a
 corrective reason.
