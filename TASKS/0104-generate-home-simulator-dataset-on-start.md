@@ -1,6 +1,6 @@
 # 0104 Generate the Home Simulator dataset on every start
 
-Status: todo
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: home-simulator session, docs
@@ -36,3 +36,15 @@ changes as a change-request-style note inside Sodalis.
 - `pnpm test`, `pnpm typecheck`, `pnpm build` pass.
 
 ## Agent Notes
+
+- 2026-12-09: `createReplaySession` now always calls `generate_dataset` for
+  the configured scenario and opens the session on the job's dataset ID;
+  `list_datasets` is no longer consulted. Session tests (fake coordinator)
+  cover a stale same-name dataset being ignored, generation on every start,
+  the returned ID reaching the handoff and session, and failed generations
+  leaving the handoff untouched. `docs/development-stack.md` and the live
+  test describe the ~20 s per-start cost and job-directory growth;
+  [docs/home-simulator/change-requests.md](../docs/home-simulator/change-requests.md)
+  records CR-1 (identical-dataset reuse without new job directories), CR-2
+  (`scenario_revision` in dataset metadata) and CR-3 (appliance on/off state).
+  No upstream issue was opened and no cloud call or live run was made.

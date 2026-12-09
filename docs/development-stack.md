@@ -1132,14 +1132,21 @@ the beginning of the dataset.
 The session script uses the checkout's unresolved `.venv/bin/python` path with
 that checkout as its working directory. It drives the Home Simulator's
 coordinator role privately on the host (never reachable from the bridge or the
-assistant), reuses the lexicographically smallest registered dataset whose
-`metadata.plan` matches the scenario, or generates one and waits for its job to
-finish. The first launch of a scenario generates its dataset, about 20 seconds
-for `avatar-support`; later launches reuse it. Datasets, sessions and the MCP
-state (`<root>/output/tool-service`) live in the checkout's own git-ignored
-`output/` directory, and `stack:down` leaves them there. Generation failures
-leave the previous handoff untouched. The coordinator connection closes before
-the bridge starts.
+assistant), asks it to generate the configured scenario's dataset on every
+start, waits for the job and opens the replay session on the dataset ID the job
+returns. The dataset ID is a digest of the generation inputs, so an unchanged
+scenario yields the same dataset, while a scenario rewritten under the same name
+yields a new one. Sodalis keeps no dataset state and never selects a registered
+dataset by its `metadata.plan` name. Each start therefore pays the generation
+cost, about 20 seconds for `avatar-support`, and the Home Simulator writes a new
+job directory under `<root>/output/datasets/` each time; remove old ones by hand
+if they pile up. Datasets, sessions and the MCP state
+(`<root>/output/tool-service`) live in the checkout's own git-ignored `output/`
+directory, and `stack:down` leaves them there. A generation failure fails the
+start and leaves the previous handoff untouched. The coordinator connection
+closes before the bridge starts. The upstream changes that would remove the
+per-start cost are recorded in the
+[Home Simulator change requests](home-simulator/change-requests.md).
 
 `logs/home-simulator/session.json` is the shared session handoff. Its JSON fields
 are `root` (absolute checkout path), `stateDir` (absolute path, normally
@@ -1210,8 +1217,8 @@ never run in CI):
 HOME_SIMULATOR_ROOT=/absolute/path/to/home_simulator pnpm vitest run scripts/home-simulator/live.test.ts
 ```
 
-It reuses or generates the scenario's dataset in the checkout's `output/`
-directory (about 20 seconds the first time), opens a replay session, starts the
+It generates the scenario's dataset in the checkout's `output/` directory
+(about 20 seconds on every run), opens a replay session, starts the
 bridge on loopback, reads the clock and the five tools (including the
 `query_ontology` sensor-identifier template), advances once and stops
 every process it started. Without `HOME_SIMULATOR_ROOT` it is skipped, as in
