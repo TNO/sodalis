@@ -407,7 +407,13 @@ function groupBySensorProperty(events: Record<string, unknown>[]): Record<string
     const key = JSON.stringify([event.sensor_uri, event.property]);
     groups.set(key, [...groups.get(key) ?? [], event]);
   }
-  return [...groups.values()];
+  return [...groups.values()].map((group) => group.sort(byMeasurementOrder));
+}
+
+/** Delayed delivery breaks arrival order; series follow timestamp, then sequence, like the latest-reading index. */
+function byMeasurementOrder(a: Record<string, unknown>, b: Record<string, unknown>): number {
+  const time = (event: Record<string, unknown>) => Date.parse(String(event.timestamp));
+  return (time(a) - time(b)) || (Number(a.sequence) - Number(b.sequence));
 }
 
 function seriesIdentity(first: Record<string, unknown>, count: number): Record<string, unknown> {
