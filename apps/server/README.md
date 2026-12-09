@@ -390,6 +390,27 @@ generic interpretation of the raw `value` (which is kept): `off` at 0 W,
 `state`. The bridge, its latest-reading index and the Home Simulator MCP are
 unchanged.
 
+For hours or a whole day, `query_sensor_data` accepts one of two opt-in window
+modes instead of paging raw history. `changes: true` returns, per
+sensor/property, the window's first reading, each reading whose state differs
+from the previous one (the derived `state` for watt `Power`, the raw `value`
+otherwise) and the window's last reading, so a window without changes still
+shows its steady state. `summary: true` returns, per sensor/property, `count`,
+`first` and `last` readings and, for numeric values, `min` and `max` with their
+timestamps. Both answer as `selection: "changes_per_sensor_property"` or
+`"summary_per_sensor_property"`, with `start`, `through` (the clamped end),
+`scanned` (readings in the window) and `series` entries of `sensor_uri`,
+`target_uri`, `property`, `unit` and `count`; their readings carry only
+`timestamp`, `value`, `state` (power) and `sequence`. Both scan the complete
+window through at most eight bridge history pages of 250 events within the
+ordinary tool timeout. A larger window or an unusable continuation is
+`incomplete` with a reason to narrow `sensor_uri`, `property` or the window,
+never a partial answer. Only whole series that fit the result bound are listed,
+with `truncated: true` if any is omitted. An empty window is `no_data` (with
+source feedback when filtered). `limit` is ignored; combining the two modes,
+or either with `latest` or `after_sequence`, is `invalid_arguments` with a
+corrective reason.
+
 Tool descriptions direct the model to discover unknown identifiers from
 unfiltered sensor events and copy exact `sensor_uri` and `property` values.
 An unfiltered `latest: true` call lists the observed sensor/property combinations

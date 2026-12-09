@@ -145,9 +145,15 @@ const sensorParameters = Type.Object({
   latest: Type.Optional(Type.Boolean({
     description: "When true, return the latest reading by timestamp per matching sensor and property at the replay clock. Cannot combine with start, after_sequence or an end before the replay clock. Omit for ordinary history.",
   })),
+  changes: Type.Optional(Type.Boolean({
+    description: "When true, scan the whole start/end window and return per sensor/property its first reading, each reading whose state differs from the previous one (derived state for watt Power, raw value otherwise) and its last reading. Use for when something was on, opened or changed over hours or a day. Cannot combine with summary, latest or after_sequence.",
+  })),
+  summary: Type.Optional(Type.Boolean({
+    description: "When true, scan the whole start/end window and return per sensor/property the reading count, first and last readings and, for numeric values, min and max with their timestamps. Cannot combine with changes, latest or after_sequence.",
+  })),
   limit: Type.Optional(Type.Integer({
     minimum: 1, maximum: 50,
-    description: "Maximum history events per page, oldest first; 1 does not mean latest. With latest=true, maximum distinct sensor/property results.",
+    description: "Maximum history events per page, oldest first; 1 does not mean latest. With latest=true, maximum distinct sensor/property results. Ignored with changes or summary.",
   })),
 }, { additionalProperties: false });
 
@@ -358,6 +364,96 @@ function withBoundedSensorFeedback(
   return combined;
 }
 
+const WINDOW_SCAN = { pages: 8, pageSize: 250 } as const;
+const WINDOW_ARGUMENTS_REASON = "changes and summary scan a whole start/end window: use one of them, without latest or after_sequence. For current state use latest=true alone.";
+
+type WindowScan =
+  | { status: "ok"; events: Record<string, unknown>[] }
+  | { status: "incomplete"; reason: string }
+  | SimulatorReply & { status: "invalid_arguments" | "unavailable" };
+
+/** Reads every history page of the window, or reports why the scan could not complete. */
+async function scanWindow(bridge: HomeSimulatorBridge, args: Record<string, unknown>, signal: AbortSignal): Promise<WindowScan> {
+  const { changes: _changes, summary: _summary, limit: _limit, ...window } = args;
+  const events: Record<string, unknown>[] = [];
+  let cursor = 0;
+  for (let page = 0; page < WINDOW_SCAN.pages; page += 1) {
+    const reply = await bridge.call("query_sensor_data", { ...window, after_sequence: cursor, limit: WINDOW_SCAN.pageSize }, signal);
+    if (reply.status !== "ok") return reply;
+    events.push(...reply.data.events as Record<string, unknown>[]);
+    if (reply.data.has_more !== true) return { status: "ok", events };
+    const next = reply.data.next_after_sequence;
+    if (typeof next !== "number" || !Number.isSafeInteger(next) || next <= cursor) {
+      return { status: "incomplete", reason: "The Home Simulator returned an unusable continuation; the window could not be scanned completely." };
+    }
+    cursor = next;
+  }
+  return {
+    status: "incomplete",
+    reason: `The window holds more than ${WINDOW_SCAN.pages * WINDOW_SCAN.pageSize} readings; narrow it with sensor_uri, property or a shorter start/end window.`,
+  };
+}
+
+/** A reading as listed inside a series, without the identifiers its series already names. */
+function seriesReading(event: Record<string, unknown>): Record<string, unknown> {
+  const { sensor_uri: _sensor, target_uri: _target, property: _property, unit: _unit, event_type: _type, ...reading } =
+    compactSensorEvent(event);
+  return reading;
+}
+
+function groupBySensorProperty(events: Record<string, unknown>[]): Record<string, unknown>[][] {
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const event of events) {
+    const key = JSON.stringify([event.sensor_uri, event.property]);
+    groups.set(key, [...groups.get(key) ?? [], event]);
+  }
+  return [...groups.values()];
+}
+
+function seriesIdentity(first: Record<string, unknown>, count: number): Record<string, unknown> {
+  return { sensor_uri: first.sensor_uri, target_uri: first.target_uri, property: first.property, unit: first.unit, count };
+}
+
+function changeSeries(group: Record<string, unknown>[]): Record<string, unknown> {
+  const stateOf = (event: Record<string, unknown>) => powerState(event) ?? JSON.stringify(event.value);
+  const changes = group.filter((event, index) => index === 0 || index === group.length - 1 || stateOf(event) !== stateOf(group[index - 1]!));
+  return { ...seriesIdentity(group[0]!, group.length), changes: changes.map(seriesReading) };
+}
+
+function summarySeries(group: Record<string, unknown>[]): Record<string, unknown> {
+  const series: Record<string, unknown> = {
+    ...seriesIdentity(group[0]!, group.length), first: seriesReading(group[0]!), last: seriesReading(group.at(-1)!),
+  };
+  const numeric = group.filter((event) => typeof event.value === "number" && Number.isFinite(event.value));
+  if (numeric.length > 0) {
+    const pick = (better: (a: number, b: number) => boolean) =>
+      numeric.reduce((best, event) => better(event.value as number, best.value as number) ? event : best);
+    series.min = seriesReading(pick((a, b) => a < b));
+    series.max = seriesReading(pick((a, b) => a > b));
+  }
+  return series;
+}
+
+/** Lists the whole series that fit the result budget; a series is never cut. */
+function windowResult(events: Record<string, unknown>[], args: Record<string, unknown>): Record<string, unknown> {
+  const mode = args.changes ? "changes" : "summary";
+  const base: Record<string, unknown> = {
+    selection: `${mode}_per_sensor_property`, ...(args.start === undefined ? {} : { start: args.start }), through: args.end,
+    scanned: events.length, has_more: false,
+  };
+  if (events.length === 0) return { ...base, status: "no_data", truncated: false, series: [] };
+  const all = groupBySensorProperty(events).map(mode === "changes" ? changeSeries : summarySeries);
+  const series: Record<string, unknown>[] = [];
+  for (const item of all) {
+    if (JSON.stringify({ ...base, series: [...series, item] }).length > 14_000) break;
+    series.push(item);
+  }
+  if (series.length === 0) {
+    return { status: "incomplete", reason: "The window has too many changes for one result; narrow it with sensor_uri, property or a shorter start/end window." };
+  }
+  return { ...base, status: "ok", truncated: series.length < all.length, series };
+}
+
 /** Maps each observed target to the sensor_uri and property used in sensor events (labels may be Dutch). */
 export const SENSOR_IDENTIFIER_QUERY = "PREFIX app: <https://example.org/regiodeal/app/> PREFIX sosa: <http://www.w3.org/ns/sosa/> " +
   "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT ?target ?label ?sensor_uri ?property WHERE { " +
@@ -365,7 +461,7 @@ export const SENSOR_IDENTIFIER_QUERY = "PREFIX app: <https://example.org/regiode
   "BIND(STRAFTER(STR(?observed), STR(app:)) AS ?property) OPTIONAL { ?target rdfs:label ?label } }";
 
 const descriptions: Record<SimulatorToolName, string> = {
-  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. Empty filtered lookups include source feedback from visible observations, not proof of sensor absence. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. End is clamped to the replay clock. Each event has sensor_uri, target_uri, property, timestamp, value, unit, event_type and sequence. A watt Power reading also has state, Sodalis's interpretation of the raw value (kept as value), not a simulator reading: off at 0 W, standby above 0 and under 5 W, on at 5 W or more.",
+  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. Empty filtered lookups include source feedback from visible observations, not proof of sensor absence. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. For hours or a whole day use changes=true (when states changed: on/off periods, openings) or summary=true (count, first, last, min, max): each scans the whole start/end window and returns series per sensor/property, or incomplete when the window is too large to scan; narrow it then. End is clamped to the replay clock. Each event has sensor_uri, target_uri, property, timestamp, value, unit, event_type and sequence. A watt Power reading also has state, Sodalis's interpretation of the raw value (kept as value), not a simulator reading: off at 0 W, standby above 0 and under 5 W, on at 5 W or more.",
   get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. Page with offset and next_offset.",
   query_ontology: "Query the static Home Simulator context ontology with local read-only SPARQL SELECT or ASK only, without inference. Other queries are refused as invalid_arguments. SELECT rows are bounded; narrow the query when truncated.",
   query_weather: "Read Home Simulator weather available at the replay clock: observations by default, or forecasts (which may describe future valid times). Oldest first; page with offset and next_offset. The first row is not necessarily latest, especially when has_more is true. Availability is not wall-clock freshness.",
@@ -391,6 +487,7 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
           const clock = source.simulationTime;
           const filtered = args.sensor_uri !== undefined || args.property !== undefined;
           if (args.latest) {
+            if (args.changes || args.summary) return { status: "invalid_arguments", reason: WINDOW_ARGUMENTS_REASON };
             if (args.start !== undefined || args.after_sequence !== undefined ||
                 (args.end !== undefined && isLater(clock, String(args.end)))) {
               return { status: "invalid_arguments", reason: LATEST_ARGUMENTS_REASON };
@@ -406,6 +503,19 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
           if (args.start && isLater(String(args.start), String(args.end))) {
             return { status: "invalid_arguments", reason: "Start must not be after end or the replay clock." };
           }
+          if (args.changes || args.summary) {
+            if ((args.changes && args.summary) || args.after_sequence !== undefined) {
+              return { status: "invalid_arguments", reason: WINDOW_ARGUMENTS_REASON };
+            }
+            const scan = await scanWindow(source.bridge, args, callSignal);
+            if (scan.status !== "ok") return scan;
+            const result = windowResult(scan.events, args);
+            return result.status === "no_data" && filtered
+              ? withBoundedSensorFeedback(result, sensorSourceFeedback(await source.bridge.readLatest(callSignal), args, clock))
+              : result;
+          }
+          delete args.changes;
+          delete args.summary;
         }
         const result = await source.bridge.call(name, args, callSignal);
         if (result.status !== "ok") return result;

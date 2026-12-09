@@ -1,6 +1,6 @@
 # 0106 Add change-only and summary sensor history
 
-Status: todo
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant
@@ -38,3 +38,13 @@ existing budgets. Uses the compact event shape and derived power state from
 - `pnpm test`, `pnpm typecheck`, `pnpm build` pass.
 
 ## Agent Notes
+
+- 2026-12-09: `query_sensor_data` accepts `changes: true` or `summary: true`.
+  Both scan the clamped window in up to eight 250-event bridge pages (shared
+  tool timeout) and return `series` per sensor/property (`sensor_uri`,
+  `target_uri`, `property`, `unit`, `count`) with readings reduced to
+  `timestamp`, `value`, `state` and `sequence`: `changes` for first, changed
+  and last readings; `summary` for `first`, `last` and numeric `min`/`max`.
+  Over 2,000 readings or a bad continuation is `incomplete`; mixing modes or
+  using `latest`/`after_sequence` is `invalid_arguments`. A full stove day
+  (288 readings) reduces to 12 entries. Budgets and the bridge are unchanged.
