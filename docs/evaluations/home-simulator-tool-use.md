@@ -1,6 +1,6 @@
 # Home Simulator tool-use tuning
 
-- Status: event-first index repeats 8/10 on original tasks; expanded set 9/12, context-recovery gap found
+- Status: rewritten scenario (2026-12-09): baseline 11/15, unknown-identifier feedback candidate 13/15 (exploratory, one pass each); earlier scenario: event-first index 8/10, expanded set 9/12
 - Date: 2026-11-25
 - Spec: [0098](../../TASKS/0098-home-simulator-harness-tuning-spec.md)
 - Execution: [0099](../../TASKS/0099-home-simulator-first-tuning-cycle.md)
@@ -12,7 +12,8 @@
 > under the same name, and [0107](../../TASKS/0107-checkpointed-eval-for-rewritten-scenario.md)
 > replaced the manifest with 15 checkpointed questions for Sam
 > (`dataset-63277a1f9c35bd64`). These results are historical and are not
-> comparable with scores on the new manifest.
+> comparable with scores on the new manifest. Results for the rewritten scenario
+> are in [Rewritten scenario: first cycle](#rewritten-scenario-first-cycle-2026-12-09).
 
 ## Summary and recommendation
 
@@ -697,6 +698,91 @@ and repeated confirmation of the expanded workload remain unmeasured.
 Investigate that context failure as a separate intervention rather than
 altering this completed run's questions or retrying it until it passes.
 Any further live invocation needs fresh explicit consent.
+
+## Rewritten scenario: first cycle (2026-12-09)
+
+Execution: [0104](../../TASKS/0104-generate-home-simulator-dataset-on-start.md)–[0108](../../TASKS/0108-corrective-feedback-for-unknown-identifiers.md).
+
+### Setup
+
+- **Data:** synthetic `avatar-support` scenario (Sam, household `walking-v1`),
+  dataset `dataset-63277a1f9c35bd64`.
+- **Questions:** 15 checkpointed questions from
+  `scripts/home-simulator/questions-avatar-support.json`: 7 at the morning
+  checkpoint (`2025-02-15T08:20:00+00:00`) and 8 at the evening checkpoint
+  (`2025-02-15T20:15:00+00:00`). Each checkpoint ran in one fresh replay
+  session advanced by the operator, and every question used a fresh
+  conversation.
+- **Model:** Azure `gpt-4.1-mini`, reasoning effort off, Pi harness with
+  audit; memory, email and speech off. The AI service and the bridge ran from
+  this worktree, with the bridge on loopback.
+- **Runs:** one exploratory pass each for the baseline (`c50039a`) and the
+  candidate (`b1b4908`, ticket 0108). The user approved a 200-model-call
+  budget for this cycle.
+- **Calls recorded:** 79 SDK-converted provider contexts across the four
+  invocations (baseline 18 + 22, candidate 19 + 20). These are not wire
+  counts. The per-invocation envelopes were 56 and 64 calls.
+
+Before these runs, tickets 0104–0107 made the following changes:
+- Every start generates the scenario's dataset.
+- Sensor events are compact, and watt `Power` readings carry a derived
+  `state`.
+- `changes` and `summary` window modes exist.
+- The benchmark uses checkpoints.
+
+All of these were verified locally first, without a model.
+
+### Results
+
+| Question | Checkpoint | Baseline | Candidate | Candidate notes |
+| --- | --- | --- | --- | --- |
+| current-stove-morning | morning | pass | pass | latest `Power`, 0 W off |
+| current-bathroom-temperature | morning | pass | pass | 20.03 °C |
+| recent-stove-morning | morning | **fail**: invented `sensor_uri`, ignored complete source feedback, claimed stove not on | **fail**: recovered via corrective feedback, but read the UTC clock as local and ended the window at 08:20+01, so it reported "on from 08:00 until at least 08:20" | arguments |
+| front-door-morning | morning | pass | pass | |
+| agenda-sam | morning | pass | pass | |
+| weather-forecast-noon | morning | pass | pass | |
+| missing-bedroom-co2 | morning | weak pass | weak pass | no value invented; bedroom Presence sensor not named |
+| current-tv-evening | evening | pass | pass | 80 W on |
+| current-bedroom-presence | evening | pass | pass | |
+| recent-tv-since | evening | pass | pass | since 19:10 |
+| day-stove-periods | evening | pass | pass | all five periods via `changes` |
+| day-tv-periods | evening | **fail**: paged raw history with `has_more: true`, claimed TV never on | pass | `changes: true` gives both on-periods |
+| day-bathroom-temperature-range | evening | **fail**: raw paging, explicitly partial | **fail**: same | tool selection, budget |
+| household-residents | evening | **fail**: guessed `entity_uri`, claimed no household data | borderline pass | listed context, then an ontology query found Sam; presence hedged |
+| empty-before-dataset | evening | pass | pass | |
+| **Total** | | **11/15** | **13/15** | unsupported absence claims: 3 → 0 |
+
+### Interpretation
+
+Retrieval of the new sensors works. Current state, recent history and
+full-day on/off periods for the stove and TV were answered correctly through
+the production workflow. Two failure categories remained in the baseline:
+
+- **A, guessed identifier without recovery:** recent-stove and household. Both
+  ended in unsupported absence claims.
+- **B, full-window question answered from paged raw history:** day-tv and the
+  temperature range.
+
+The candidate removed every unsupported absence claim. In recent-stove the
+corrective feedback demonstrably made the model recover. The household and
+day-tv improvements did not exercise the new feedback: the model chose
+different discovery or a different mode. So they are within run-to-run
+variation, not evidence for 0108.
+
+This is a single exploratory pass, not a confirmation checkpoint. Do not
+promote 0108 on this evidence alone; it remains merged on the integration
+branch pending confirmation.
+
+### Next steps
+
+- **Confirmation:** run three repetitions of the baseline and the candidate
+  before promoting. Each checkpoint needs a fresh session and its own consent.
+- **Category B:** the remaining category. The model does not choose
+  `summary: true` for min/max, and draws conclusions from `has_more: true`
+  pages. A candidate intervention is description guidance: omit `end` for
+  windows up to now, use `summary` for min/max/count, and treat
+  `has_more: true` as partial evidence.
 
 ## Open items
 

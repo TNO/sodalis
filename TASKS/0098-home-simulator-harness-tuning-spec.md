@@ -301,6 +301,15 @@ history ("when was the stove on today?").
 
 ## Agent Notes
 
+- 2026-12-09: Ran the rewritten scenario's first measured cycle under the
+  user's 200-model-call approval, using 79 recorded provider contexts (not
+  wire counts) over four invocations. The baseline scored 11/15. Candidate
+  0108 (unknown-identifier feedback) scored 13/15, and unsupported absence
+  claims fell from 3 to 0. Each was one exploratory pass and is not yet
+  promoted. A UTC-read-as-local window error and missing use of
+  `summary: true` remain. See
+  [the evaluation](../docs/evaluations/home-simulator-tool-use.md#rewritten-scenario-first-cycle-2026-12-09).
+
 - 2026-12-09: Revision tickets 0104–0107 are implemented and merged, and code
   review findings are fixed (change and summary series follow measurement
   order). Every simulator start now generates the scenario's dataset

@@ -56,3 +56,6 @@ unchanged.
   listing page; a failed listing keeps the original refusal. Bridge, index
   and MCP unchanged; tool descriptions and `apps/server/README.md` updated.
   No cloud calls; the effect on the benchmark awaits a consented Azure run.
+- 2026-12-09: One exploratory Azure pass scored 13/15 against a baseline of
+  11/15, and unsupported absence claims fell from 3 to 0. The sensor feedback
+  demonstrably triggered recovery. Confirmation repetitions are pending.
