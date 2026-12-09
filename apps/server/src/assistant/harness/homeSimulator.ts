@@ -343,13 +343,20 @@ function sensorSourceFeedback(snapshot: LatestSnapshot, args: Record<string, unk
   };
 }
 
+const UNKNOWN_SENSOR_REASON = "No reading with this sensor_uri and property was observed up to the replay clock, so the identifier is likely guessed. Copy sensor_uri and property exactly from source_feedback.sources, or omit them to discover sensors. This does not prove the home lacks such a device.";
+
+/**
+ * Explains an empty filtered lookup with bounded source feedback. When the complete feedback shows the
+ * identifiers were never observed, the lookup is a wrong argument, not empty data.
+ */
 function withBoundedSensorFeedback(
   result: Record<string, unknown>, feedback: Record<string, unknown>,
 ): Record<string, unknown> {
-  const combine = (sourceFeedback: Record<string, unknown>) => ({
-    ...result, source_feedback: sourceFeedback,
-  });
-  let combined = combine(feedback);
+  const combine = (sourceFeedback: Record<string, unknown>) =>
+    sourceFeedback.complete === true && sourceFeedback.filter_observation === "not_observed"
+      ? { status: "invalid_arguments", reason: UNKNOWN_SENSOR_REASON, source_feedback: sourceFeedback }
+      : { ...result, source_feedback: sourceFeedback };
+  let combined: Record<string, unknown> = combine(feedback);
   if (JSON.stringify(combined).length <= 16_000) return combined;
 
   const sources = Array.isArray(feedback.sources) ? feedback.sources : [];
@@ -460,6 +467,33 @@ function windowResult(events: Record<string, unknown>[], args: Record<string, un
   return { ...base, status: "ok", truncated: series.length < all.length, series };
 }
 
+const CANDIDATE_BUDGET = 12_000;
+
+/** Adds copyable entities from the unfiltered listing to a rejected entity_uri, or keeps the original refusal. */
+async function withContextCandidates(
+  bridge: HomeSimulatorBridge, refusal: { status: "invalid_arguments"; reason: string }, signal: AbortSignal,
+): Promise<Record<string, unknown>> {
+  if (!/not present/i.test(refusal.reason)) return refusal;
+  const listing = await bridge.call("get_context", { limit: 50, offset: 0 }, signal);
+  if (listing.status !== "ok" || !Array.isArray(listing.data.entities)) return refusal;
+  const entities = listing.data.entities as unknown[];
+  const candidates: Record<string, string>[] = [];
+  let size = 0;
+  for (const entity of entities) {
+    if (!isRecord(entity) || typeof entity.uri !== "string" || entity.uri.length > 300) continue;
+    const candidate = { uri: entity.uri, label: typeof entity.name === "string" ? entity.name.slice(0, 200) : entity.uri };
+    size += JSON.stringify(candidate).length + 1;
+    if (size > CANDIDATE_BUDGET) break;
+    candidates.push(candidate);
+  }
+  if (candidates.length === 0) return refusal;
+  return {
+    status: "invalid_arguments",
+    reason: `${refusal.reason} Copy one uri exactly from candidates as entity_uri, or omit entity_uri to list entities.`,
+    candidates, candidates_truncated: candidates.length < entities.length || listing.data.has_more === true,
+  };
+}
+
 /** Maps each observed target to the sensor_uri and property used in sensor events (labels may be Dutch). */
 export const SENSOR_IDENTIFIER_QUERY = "PREFIX app: <https://example.org/regiodeal/app/> PREFIX sosa: <http://www.w3.org/ns/sosa/> " +
   "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT ?target ?label ?sensor_uri ?property WHERE { " +
@@ -467,8 +501,8 @@ export const SENSOR_IDENTIFIER_QUERY = "PREFIX app: <https://example.org/regiode
   "BIND(STRAFTER(STR(?observed), STR(app:)) AS ?property) OPTIONAL { ?target rdfs:label ?label } }";
 
 const descriptions: Record<SimulatorToolName, string> = {
-  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. Empty filtered lookups include source feedback from visible observations, not proof of sensor absence. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. For hours or a whole day use changes=true (when states changed: on/off periods, openings) or summary=true (count, first, last, min, max): each scans the whole start/end window and returns series per sensor/property, or incomplete when the window is too large to scan; narrow it then. End is clamped to the replay clock. Each event has sensor_uri, target_uri, property, timestamp, value, unit, event_type and sequence. A watt Power reading also has state, Sodalis's interpretation of the raw value (kept as value), not a simulator reading: off at 0 W, standby above 0 and under 5 W, on at 5 W or more.",
-  get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. Page with offset and next_offset.",
+  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. A sensor_uri or property never observed up to the replay clock returns invalid_arguments with source_feedback.sources to copy from; that is not proof the device is absent. Other empty filtered lookups include source feedback from visible observations. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. For hours or a whole day use changes=true (when states changed: on/off periods, openings) or summary=true (count, first, last, min, max): each scans the whole start/end window and returns series per sensor/property, or incomplete when the window is too large to scan; narrow it then. End is clamped to the replay clock. Each event has sensor_uri, target_uri, property, timestamp, value, unit, event_type and sequence. A watt Power reading also has state, Sodalis's interpretation of the raw value (kept as value), not a simulator reading: off at 0 W, standby above 0 and under 5 W, on at 5 W or more.",
+  get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. An entity_uri that is not present returns invalid_arguments with candidates (uri and label): copy one uri exactly, or list entities. Page with offset and next_offset.",
   query_ontology: "Query the static Home Simulator context ontology with local read-only SPARQL SELECT or ASK only, without inference. Other queries are refused as invalid_arguments. SELECT rows are bounded; narrow the query when truncated.",
   query_weather: "Read Home Simulator weather available at the replay clock: observations by default, or forecasts (which may describe future valid times). Oldest first; page with offset and next_offset. The first row is not necessarily latest, especially when has_more is true. Availability is not wall-clock freshness.",
   get_agenda: "Read the Home Simulator agenda available at the replay clock, including later appointments in the simulated day. Page with offset and next_offset. Dialogue cannot modify appointments.",
@@ -524,6 +558,9 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
           delete args.summary;
         }
         const result = await source.bridge.call(name, args, callSignal);
+        if (name === "get_context" && result.status === "invalid_arguments" && args.entity_uri !== undefined) {
+          return withContextCandidates(source.bridge, { status: "invalid_arguments", reason: result.reason }, callSignal);
+        }
         if (result.status !== "ok") return result;
         const data = name === "query_sensor_data"
           ? { ...result.data, events: (result.data.events as Record<string, unknown>[]).map(compactSensorEvent) }

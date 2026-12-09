@@ -9,6 +9,8 @@ export async function fakeHomeSimulator() {
     status?: number; body: unknown; raw?: boolean; hang?: boolean; headers?: Record<string, string>;
     /** Computes the reply body from the request body, for example to serve history pages. */
     respond?: (body: Record<string, unknown>) => unknown;
+    /** Computes the reply status from the request body. */
+    statusFor?: (body: Record<string, unknown>) => number;
   }>([
     ["/clock", { body: { simulationTime: SIMULATION_TIME } }],
     ["/tools/query_sensor_data", { body: {
@@ -24,7 +26,7 @@ export async function fakeHomeSimulator() {
     requests.push({ method: request.method!, path: request.url!, body: parsed });
     const reply = replies.get(request.url!);
     if (reply?.hang) return;
-    response.writeHead(reply?.status ?? (reply ? 200 : 404), { "content-type": "application/json", ...reply?.headers });
+    response.writeHead(reply?.statusFor?.(parsed) ?? reply?.status ?? (reply ? 200 : 404), { "content-type": "application/json", ...reply?.headers });
     response.end(reply?.raw ? String(reply.body) : JSON.stringify(reply ? reply.respond?.(parsed) ?? reply.body : { error: "not found" }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

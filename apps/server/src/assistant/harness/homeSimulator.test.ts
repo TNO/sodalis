@@ -104,8 +104,9 @@ describe("Home Simulator assistant tools", () => {
     ]) });
     h.replies.set("/tools/query_sensor_data", { body: { events: [], has_more: false, through: SIMULATION_TIME } });
     const guessed = await call(h.tools, "query_sensor_data", { latest: true, sensor_uri: "front-door", property: "Temperature" });
-    expect(guessed).toMatchObject({
-      status: "no_data", events: [],
+    expect(guessed).toEqual({
+      status: "invalid_arguments",
+      reason: expect.stringMatching(/copy sensor_uri and property exactly.*does not prove the home lacks/i),
       source_feedback: {
         scope: "Sensors and properties observed up to the replay clock; not a declared device inventory.",
         complete: true, filter_observation: "not_observed",
@@ -119,7 +120,7 @@ describe("Home Simulator assistant tools", () => {
     const window = await call(h.tools, "query_sensor_data", {
       sensor_uri: "door", property: "DoorOpen", start: "2025-02-14T11:00:00Z", end: "2025-02-14T12:00:00Z",
     });
-    expect(window).toMatchObject({ status: "no_data", source_feedback: { filter_observation: "observed", complete: true } });
+    expect(window).toMatchObject({ status: "no_data", events: [], source_feedback: { filter_observation: "observed", complete: true } });
     expect(h.requests.map(({ path }) => path)).toEqual([
       "/clock", "/observations/latest", "/tools/query_sensor_data", "/observations/latest",
     ]);
@@ -341,6 +342,41 @@ describe("Home Simulator assistant tools", () => {
     expect(await call(h.tools, "query_sensor_data")).toMatchObject({ status: "invalid_arguments", reason: expect.stringContaining("clock") });
   });
 
+  it("lists copyable candidate entities when get_context rejects a guessed entity_uri", async () => {
+    const h = await setup();
+    const reason = "Entity is not present in this dataset context.";
+    const listing = { entities: [
+      { uri: "https://example.org/walking-v1/home", name: "Sam's apartment", types: ["https://example.org/Home"] },
+      { uri: "https://example.org/walking-v1/sam", name: "Sam", types: ["https://example.org/Person"] },
+    ], has_more: false, next_offset: 50, inference: "none" };
+    h.replies.set("/tools/get_context", { body: null,
+      statusFor: (request) => request.entity_uri ? 422 : 200,
+      respond: (request) => request.entity_uri ? { error: reason } : listing });
+    expect(await call(h.tools, "get_context", { entity_uri: "home:house_01" })).toEqual({
+      status: "invalid_arguments",
+      reason: expect.stringMatching(/not present.*copy one uri exactly from candidates/i),
+      candidates: [
+        { uri: "https://example.org/walking-v1/home", label: "Sam's apartment" },
+        { uri: "https://example.org/walking-v1/sam", label: "Sam" },
+      ],
+      candidates_truncated: false,
+    });
+    expect(h.requests.filter(({ path }) => path === "/tools/get_context").map(({ body }) => body)).toEqual([
+      { entity_uri: "home:house_01", limit: 50 }, { limit: 50, offset: 0 },
+    ]);
+  });
+
+  it("keeps the original get_context refusal when candidates cannot be fetched", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = await setup();
+    const reason = "Entity is not present in this dataset context.";
+    h.replies.set("/tools/get_context", { body: null,
+      statusFor: (request) => request.entity_uri ? 422 : 503,
+      respond: (request) => ({ error: request.entity_uri ? reason : "unavailable" }) });
+    expect(await call(h.tools, "get_context", { entity_uri: "home:house_01" })).toEqual({ status: "invalid_arguments", reason });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     { status: 503, body: { error: "unavailable" } },
     { body: "not json", raw: true },
@@ -514,11 +550,27 @@ describe("Home Simulator assistant tools", () => {
       })]);
     });
 
-    it("keeps an empty window as no_data with source feedback", async () => {
+    it("keeps an empty window of an observed sensor as no_data with source feedback", async () => {
       const h = await setup();
       serveHistory(h, []);
+      h.replies.set("/observations/latest", { body: snapshot([reading(`${prefix}stove-power`, `${prefix}stove`, "Power")]) });
       expect(await call(h.tools, "query_sensor_data", { sensor_uri: `${prefix}stove-power`, summary: true }))
-        .toMatchObject({ status: "no_data", series: [], source_feedback: { filter_observation: "not_observed" } });
+        .toMatchObject({ status: "no_data", series: [], source_feedback: { filter_observation: "observed", complete: true } });
+    });
+
+    it("refuses a guessed sensor_uri with the observed sources to copy instead of claiming no data", async () => {
+      const h = await setup();
+      serveHistory(h, []);
+      h.replies.set("/observations/latest", { body: snapshot([reading(`${prefix}stove-power`, `${prefix}stove`, "Power")]) });
+      expect(await call(h.tools, "query_sensor_data", { sensor_uri: "urn:infai:ses:smart-home:home:stove", changes: true })).toEqual({
+        status: "invalid_arguments",
+        reason: expect.stringMatching(/copy sensor_uri and property exactly.*does not prove the home lacks/i),
+        source_feedback: {
+          scope: "Sensors and properties observed up to the replay clock; not a declared device inventory.",
+          complete: true, filter_observation: "not_observed",
+          sources: [{ sensor_uri: `${prefix}stove-power`, target_uri: `${prefix}stove`, property: "Power" }],
+        },
+      });
     });
 
     it("fails explicitly instead of answering from a partial scan beyond eight pages", async () => {
