@@ -1,6 +1,6 @@
 # 0110 Clarify window series results
 
-Status: todo
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant
@@ -45,3 +45,11 @@ the budgets stay unchanged.
 - `pnpm test`, `pnpm typecheck`, `pnpm build` pass.
 
 ## Agent Notes
+
+- 2026-12-09: Done. `changes` series now return `initial` (window-start
+  state, not a transition), `changes` (real transitions only; empty when
+  steady) and `last`. Series dropped for result size are named in `omitted`
+  (`sensor_uri`, `property`, `count`) with `omitted_reason`; smaller later
+  series still fill the budget. Tool description and server README updated;
+  avatar-support rubrics did not depend on the old shape. Bridge, MCP and
+  budgets unchanged.
