@@ -230,3 +230,4 @@ These are historical tasks, not ready-to-run backlog or completed features:
 - [x] [0107 Checkpointed benchmark for the rewritten scenario](0107-checkpointed-eval-for-rewritten-scenario.md) *(needs 0104, 0105, 0106)*
 - [x] [0108 Turn unknown identifiers into corrective feedback](0108-corrective-feedback-for-unknown-identifiers.md) *(spec 0098 revision; first tuning intervention)*
 - [x] [0109 Guide whole-window sensor questions to changes and summary](0109-guide-whole-window-sensor-questions.md) *(needs 0108; second tuning intervention)*
+- [ ] [0110 Clarify window series results](0110-clarify-window-series-results.md) *(needs 0109; deterministic fixes found by the 0109 run)*
