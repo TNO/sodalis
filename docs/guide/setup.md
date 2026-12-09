@@ -16,19 +16,23 @@ already complete. The stack is for development, not public deployment.
   selected models and containers. The documented Podman macOS setup used an
   8 GB VM; hardware needs vary.
 
-The default STT image and the Piper voice are downloaded separately; model
+The default STT image and Pocket model are downloaded separately; model
 weights are not included in the repository. See the
 [prerequisites and providers reference](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#prerequisites)
 for Docker/Podman and platform-specific networking details.
 
 ## Prepare local providers
 
-From the Sodalis checkout, download the default Piper voice and metadata:
+For native local speech (Parakeet and Pocket TTS), run
+`pnpm speech:local` as described in the
+[local speech setup](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#run-the-local-speech-api-on-the-host).
+This starts a standalone host speech API, not the Compose speech container.
+For the full Compose stack, separately start a Pocket host wrapper reachable
+from the container and set its URL and bearer key as described in
+[Pocket with Compose](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#use-pocket-tts-with-compose-on-the-mac-host).
+Keep Ollama running:
 
 ```sh
-mkdir -p models/piper
-curl -fL https://huggingface.co/rhasspy/piper-voices/resolve/main/nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium.onnx -o models/piper/nl_NL-ronnie-medium.onnx
-curl -fL https://huggingface.co/rhasspy/piper-voices/resolve/main/nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium.onnx.json -o models/piper/nl_NL-ronnie-medium.onnx.json
 ollama pull llama3.2:3b
 ```
 
@@ -46,7 +50,8 @@ if [ ! -e .env ]; then cp .env.example .env; fi
 
 The second command leaves an existing `.env` unchanged. Edit the ignored
 `.env` and set `HOME_SIMULATOR_ROOT` to the absolute path of the prepared
-checkout. The example selects local Parakeet, Piper and Ollama,
+checkout and set `POCKET_TTS_API_KEY` to the wrapper's bearer key. The
+example selects local Parakeet, Pocket and Ollama,
 `COMPANION_HARNESS=pi`, and `HOME_PROVIDER=simulator`. Check the actual
 provider settings and URLs before starting; an existing `.env` may differ.
 Do not commit `.env`, tokens, downloaded models, or generated data.

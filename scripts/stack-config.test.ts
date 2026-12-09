@@ -97,12 +97,9 @@ describe("development stack selection", () => {
     );
     expect(example.HOME_GRAPH_PASSWORD).toBe("");
     expect(example.HOME_SIMULATOR_ROOT).toMatch(/^\//);
-    const selected = resolveStack(example);
-    expect(selected.profiles).toEqual(["parakeet-tdt", "piper", "home-simulator"]);
-    expect(selected.models).toEqual(expect.arrayContaining([
-      "models/piper/nl_NL-ronnie-medium.onnx",
-      "models/piper/nl_NL-ronnie-medium.onnx.json",
-    ]));
+    const selected = resolveStack({ ...example, POCKET_TTS_API_KEY: "synthetic-test-key" });
+    expect(selected.profiles).toEqual(["parakeet-tdt", "home-simulator"]);
+    expect(selected.models).toEqual([]);
     expect(selected.environment).toMatchObject({
       COMPANION_HARNESS: "pi",
       HOME_GRAPH_URL: "",
@@ -110,6 +107,8 @@ describe("development stack selection", () => {
       HOME_SIMULATOR_BRIDGE_URL: "http://host.docker.internal:8095",
       STT_PROVIDER: "parakeet-tdt",
       PARAKEET_TDT_URL: "http://parakeet-tdt:8080",
+      TTS_PROVIDER: "pocket-http",
+      POCKET_TTS_VOICE: "alba",
       LLM_PROVIDER: "openai-compatible",
       LLM_BASE_URL: "http://host.docker.internal:11434/v1",
       LLM_MODEL: "llama3.2:3b",
@@ -120,7 +119,7 @@ describe("development stack selection", () => {
     const example = parseEnv(
       readFileSync(resolve(import.meta.dirname, "../.env.example"), "utf8"),
     );
-    const off = { ...example, HOME_PROVIDER: "external-api", HOME_API_URL: "http://home.test", HOME_ADMIN_UI: "0" };
+    const off = { ...example, POCKET_TTS_API_KEY: "synthetic-test-key", HOME_PROVIDER: "external-api", HOME_API_URL: "http://home.test", HOME_ADMIN_UI: "0" };
     expect(() => resolveStack(off)).toThrow("Set HOME_GRAPH_PASSWORD");
     expect(resolveStack({ ...off, HOME_GRAPH_PASSWORD: "synthetic-test-password" }).environment)
       .toMatchObject({
@@ -251,6 +250,34 @@ describe("development stack selection", () => {
       ...base, HOME_PROVIDER: "external-api", HOME_ADMIN_UI: "0",
       HOME_API_URL: "https://home.example.test/sodalis",
     })).toThrow("HOME_API_URL must be an origin");
+  });
+
+  it("selects the host-local Pocket TTS wrapper without starting a Piper profile", () => {
+    const selected = resolveStack({
+      ...base,
+      TTS_PROVIDER: "pocket-http",
+      POCKET_TTS_URL: "http://host.docker.internal:8094",
+      POCKET_TTS_API_KEY: "test-key",
+      POCKET_TTS_VOICE: "piper-female-nl-reference",
+    });
+    expect(selected.profiles).toEqual(["whisper", "home-simulator"]);
+    expect(selected.environment).toMatchObject({
+      TTS_PROVIDER: "pocket-http",
+      POCKET_TTS_URL: "http://host.docker.internal:8094",
+      POCKET_TTS_API_KEY: "test-key",
+      POCKET_TTS_VOICE: "piper-female-nl-reference",
+    });
+    expect(() => resolveStack({ ...base, TTS_PROVIDER: "pocket-http" }))
+      .toThrow("POCKET_TTS_URL");
+    expect(() => resolveStack({
+      ...base, TTS_PROVIDER: "pocket-http", POCKET_TTS_URL: "http://host.docker.internal:8094",
+    })).toThrow("POCKET_TTS_API_KEY");
+    expect(() => resolveStack({
+      ...base, TTS_PROVIDER: "pocket-http",
+      POCKET_TTS_URL: "http://host.docker.internal:8094",
+      POCKET_TTS_API_KEY: "test-key",
+    })).toThrow("POCKET_TTS_VOICE");
+    expect(resolveStack({ ...base, POCKET_TTS_API_KEY: "unused" }).environment.POCKET_TTS_API_KEY).toBe("");
   });
 
   it("selects Azure real-time STT only with explicit credentials and no local STT profile", () => {

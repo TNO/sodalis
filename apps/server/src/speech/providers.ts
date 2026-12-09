@@ -70,7 +70,7 @@ export function createSpeechProviders(settings: SpeechProviderSettings): {
     }
   })();
   const tts: SpeechSynthesisEngine = (() => {
-    switch (settings.TTS_PROVIDER ?? "piper") {
+    switch (settings.TTS_PROVIDER ?? "pocket-http") {
       case "piper":
         return new PiperTtsEngine({
           executable: settings.PIPER_EXECUTABLE ?? "piper",

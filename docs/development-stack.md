@@ -37,14 +37,15 @@ settings are only used with `HOME_PROVIDER=external-api`; see the
 Edit `.env` before each launch. `LLM_PROVIDER` and `HOME_PROVIDER` **must** be
 explicit. The example uses host Ollama with `llama3.2:3b` and the Home
 Assistant simulator. `STT_PROVIDER` defaults to `parakeet-tdt` and
-`TTS_PROVIDER` to `piper`, both running in Compose on CPU without a GPU.
+`TTS_PROVIDER` to `pocket-http`. Parakeet runs in Compose by default; Pocket
+requires a separately started host wrapper.
 Parakeet needs more than a 2 GB Podman VM; see the
 [local STT comparison](#try-local-whistle-or-parakeet-tdt-in-compose).
 
 | Role | Local selection | External selection |
 | --- | --- | --- |
 | STT | `whisper-cpp`, `whistle`, `parakeet-tdt` (blank matching URL), or `mock` | Matching provider with `WHISPER_CPP_URL`, `WHISTLE_URL`, or `PARAKEET_TDT_URL`; `azure` with `AZURE_STT_ENDPOINT` and `AZURE_STT_KEY` (real-time, max 30 s per utterance) |
-| TTS | `piper` (blank `PIPER_HTTP_URL`) or `mock` | `piper`/`piper-http` with `PIPER_HTTP_URL`; `pocket-http` with `POCKET_TTS_URL`, `POCKET_TTS_API_KEY`, and `POCKET_TTS_VOICE`; `azure` with `AZURE_TTS_URL`, `AZURE_TTS_KEY`, and `AZURE_TTS_VOICE` |
+| TTS | `piper` (blank `PIPER_HTTP_URL`), `mock`, or host-local Pocket TTS through `pocket-http` with `POCKET_TTS_URL`, `POCKET_TTS_API_KEY`, and `POCKET_TTS_VOICE` | `piper`/`piper-http` with `PIPER_HTTP_URL`; `azure` with `AZURE_TTS_URL`, `AZURE_TTS_KEY`, and `AZURE_TTS_VOICE` |
 | LLM | `mock`, or `openai-compatible` with `LLM_MODEL` naming a local `.gguf` and blank `LLM_BASE_URL` (Compose llama.cpp) | `openai-compatible` with `LLM_BASE_URL` and `LLM_MODEL` (the example targets host Ollama); `azure` with `AZURE_LLM_URL`, `AZURE_LLM_KEY`, and `AZURE_LLM_DEPLOYMENT` |
 | Home | `simulator` with Core and its dedicated `HOME_ASSISTANT_TOKEN`; also brings up the Home Simulator and needs `HOME_SIMULATOR_ROOT` | `external-api` with `HOME_API_URL` |
 
@@ -75,18 +76,58 @@ without a path or query, since Caddy proxies the existing `/api/home/*` path.
 Keep external endpoints private and trusted. Browser code receives neither
 provider URLs nor credentials.
 
-### Use Pocket TTS on the Mac host
+### Run the local speech API on the host
+
+On macOS or Windows, install Python 3.12, Git, CMake, FFmpeg and a C/C++
+compiler on `PATH` (Xcode command-line tools on macOS, Visual Studio C++
+build tools on Windows), as well as Node and pnpm. Run:
+
+```sh
+pnpm install
+pnpm speech:local
+```
+
+The first launch installs `sherpa-onnx` in an isolated Python environment,
+builds the pinned `pockettts.cpp` runtime, and downloads and verifies the
+pinned Parakeet model and community Pocket Dutch Q8 model and voices into
+ignored `models/local-speech/` (approximately 1 GB of model files). Later
+launches reuse them. A working internet connection and enough disk space are
+required for first-time setup. macOS uses Metal; Windows uses the CPU. The
+Windows path has not yet been verified on a Windows machine.
+
+The command runs foreground processes for local Parakeet, Pocket and the
+Sodalis speech API at `http://127.0.0.1:3001`; keep it running while using
+`pnpm dev` and stop it with Ctrl+C. Ports 3001 and 8092–8094 must be free.
+The Pocket runtime and authenticated wrapper are bound to loopback. A
+temporary random wrapper key is passed only to local child processes. This
+standalone speech API does not start the AI or Home services and does **not**
+expose its wrapper to the Compose speech container.
+
+The default voice is `alba`, a female voice-acted English reference used with
+the community Dutch pack, not a native Dutch voice. Dutch quality has not been
+formally evaluated with this voice. Pocket's official card does not list Dutch;
+the conversion is community-maintained. Pocket weights are CC BY 4.0 with
+use restrictions; `alba` is by Alba MacKenna, CC BY 4.0. The voices pack also
+contains other voices with differing licences, including non-commercial
+ones. Consult the [model card](https://huggingface.co/kyutai/pocket-tts),
+[conversion card](https://huggingface.co/Serveurperso/pocket-tts-GGUF), and
+[voice licences](https://huggingface.co/kyutai/tts-voices) before using or
+redistributing any voices. Parakeet model weights are CC BY 4.0. Neither
+models nor voice recordings are committed to this repository.
+
+### Use Pocket TTS with Compose on the Mac host
 
 Pocket TTS runs natively because its Metal backend is unavailable in Docker.
 Build and start the separately installed `pockettts.cpp` runtime from
 `~/tts-trials/runtime/pockettts.cpp`, using the external Q8 GGUF model under
-`~/tts-trials/models/pocket`. Bind its unauthenticated native API to loopback
-only (for example, `http://127.0.0.1:8093`) and use the runtime's documented
-voice-cloning API. Do not expose that native endpoint to Compose, the LAN, or
-the browser.
+`~/tts-trials/models/pocket`. Load the Dutch voices pack and choose `alba`,
+or configure a licensed reference WAV. Bind its unauthenticated native API to
+loopback only (for example, `http://127.0.0.1:8093`). Do not expose that
+native endpoint to Compose, the LAN, or the browser.
 
-Start Sodalis' host wrapper in another terminal. It registers the configured
-reference WAV, synthesizes a warm-up utterance, and only then reports ready.
+Start Sodalis' host wrapper in another terminal. If a reference WAV is
+configured it registers it; otherwise it uses the runtime's predefined
+voice. It synthesizes a warm-up utterance and only then reports ready.
 It exits with an error if registration or warm-up fails:
 
 ```sh
@@ -97,9 +138,10 @@ HOST=0.0.0.0 PORT=8094 \
   pnpm --filter @sodalis/server start:pocket-tts-host
 ```
 
-Set `POCKET_TTS_NATIVE_URL` to the loopback native endpoint and
-`POCKET_TTS_REFERENCE_WAV` to the external reference file. The selected Dutch
-voice is the Piper `nl_NL-mls-medium` reference, speaker 12500, licensed
+Set `POCKET_TTS_NATIVE_URL` to the loopback native endpoint. For a cloned
+voice, set `POCKET_TTS_REFERENCE_WAV` to the external reference file and ensure
+you have explicit, lawful consent. The previously evaluated Dutch reference
+was Piper `nl_NL-mls-medium`, speaker 12500, licensed
 CC BY 4.0; retain attribution to MLS/LibriVox. The WAV remains under
 `~/tts-trials/samples/` and must not be copied into the repository. Follow the
 model's separate license and use restrictions; do not redistribute its
@@ -121,7 +163,8 @@ overwrite an existing output.
 For the Compose speech service, set `TTS_PROVIDER=pocket-http`,
 `POCKET_TTS_URL=http://host.docker.internal:8094`,
 `POCKET_TTS_API_KEY` to a strong random bearer key, and
-`POCKET_TTS_VOICE=piper-female-nl-reference`. The same key must be set in the
+`POCKET_TTS_VOICE=alba` when the runtime loads the Dutch voices pack (or the
+registered reference voice name when using a reference WAV). The same key must be set in the
 host wrapper's environment. Only the wrapper is reachable by Compose; the
 native runtime remains loopback-only. Because the wrapper must accept
 container traffic, bind it to a private host interface reachable from Docker
@@ -149,7 +192,7 @@ without highlighting. If a second speech API is intentionally configured, set
 after the primary TTS API fails; it is unset by default, and Sodalis never
 silently switches to a browser or cloud voice.
 
-For the default stack, download both Piper voice files into these ignored
+For the optional Piper stack, download both Piper voice files into these ignored
 paths. Only download a multilingual Whisper.cpp model if you explicitly
 select `STT_PROVIDER=whisper-cpp`:
 
@@ -398,7 +441,7 @@ metrics stay in the ignored `models/` folder.
 
 #### Use Azure AI Speech (opt-in)
 
-Piper (`nl_NL-ronnie-medium`) is the default. The optional `azure` TTS
+Pocket TTS (`pocket-http`) is the default. The optional `azure` TTS
 selection calls Azure Speech **only when explicitly selected**. It sends
 assistant reply text (not microphone audio) to your own Speech or Foundry
 resource. Set these values in your ignored `.env`, then run

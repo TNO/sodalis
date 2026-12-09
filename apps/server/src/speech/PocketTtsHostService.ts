@@ -9,7 +9,7 @@ export interface PocketTtsHostServiceOptions {
   readonly nativeServerUrl: string;
   readonly apiKey: string;
   readonly voice: string;
-  readonly referenceWav: Uint8Array;
+  readonly referenceWav?: Uint8Array;
   readonly fetch?: typeof fetch;
 }
 
@@ -43,7 +43,7 @@ export async function createPocketTtsHostService(
   }
   const apiKey = required(options.apiKey, "POCKET_TTS_API_KEY");
   const voice = required(options.voice, "POCKET_TTS_VOICE");
-  if (!options.referenceWav.byteLength) {
+  if (options.referenceWav && !options.referenceWav.byteLength) {
     throw new Error("The configured Pocket TTS reference WAV is empty.");
   }
   const fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
@@ -56,18 +56,20 @@ export async function createPocketTtsHostService(
     "/v1/audio/speech",
   );
 
-  const registration = await fetcher(voicesUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      name: voice,
-      wav_b64: Buffer.from(options.referenceWav).toString("base64"),
-    }),
-  });
-  if (!registration.ok) {
-    throw new Error(
-      `Pocket TTS reference registration failed with HTTP ${registration.status}.`,
-    );
+  if (options.referenceWav) {
+    const registration = await fetcher(voicesUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: voice,
+        wav_b64: Buffer.from(options.referenceWav).toString("base64"),
+      }),
+    });
+    if (!registration.ok) {
+      throw new Error(
+        `Pocket TTS reference registration failed with HTTP ${registration.status}.`,
+      );
+    }
   }
 
   const warmup = await fetcher(speechUrl, {
@@ -114,7 +116,7 @@ export async function createPocketTtsHostService(
       channels: 1,
       format: "pcm_s16le",
       streamingAudio: false,
-      voiceCloning: true,
+      voiceCloning: Boolean(options.referenceWav),
       voice,
     }),
   );

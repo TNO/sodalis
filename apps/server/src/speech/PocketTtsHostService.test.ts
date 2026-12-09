@@ -2,6 +2,27 @@ import { describe, expect, it, vi } from "vitest";
 import { createPocketTtsHostService } from "./PocketTtsHostService.js";
 
 describe("Pocket TTS host service", () => {
+  it("warms and serves a built-in voice without registering a reference recording", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      new Response(new Uint8Array([1, 0, 2, 0])),
+    );
+    const app = await createPocketTtsHostService({
+      nativeServerUrl: "http://127.0.0.1:8093",
+      apiKey: "host-secret",
+      voice: "alba",
+      fetch: fetcher,
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(
+      "http://127.0.0.1:8093/v1/audio/speech",
+      expect.objectContaining({ method: "POST", body: expect.stringContaining('"voice":"alba"') }),
+    );
+    const capabilities = await app.request("/v1/capabilities", {
+      headers: { authorization: "Bearer host-secret" },
+    });
+    expect(await capabilities.json()).toMatchObject({ voice: "alba", voiceCloning: false });
+  });
+
   it("registers the reference, warms the runtime, and exposes its voice API", async () => {
     const fetcher = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);

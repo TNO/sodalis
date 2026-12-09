@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "pnpm --filter @sodalis/desktop dev",
     "dev:speech": "pnpm --filter @sodalis/server dev:speech",
+    "speech:local": "tsx scripts/local-speech.ts",
     "dev:ai": "pnpm --filter @sodalis/server dev:ai",
     "dev:home": "pnpm --filter @sodalis/server dev:home",
     "docs:dev": "vitepress dev docs",

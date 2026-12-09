@@ -1,17 +1,20 @@
 from http.server import ThreadingHTTPServer
+import os
+from pathlib import Path
 
 import numpy
 import sherpa_onnx
-from speech_http import create_handler
+from server import create_handler
 
 
 class ParakeetTdt:
     def __init__(self):
+        model_dir = Path(os.environ.get("PARAKEET_MODEL_DIR", "/models"))
         self.recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
-            "/models/encoder.int8.onnx",
-            "/models/decoder.int8.onnx",
-            "/models/joiner.int8.onnx",
-            "/models/tokens.txt",
+            str(model_dir / "encoder.int8.onnx"),
+            str(model_dir / "decoder.int8.onnx"),
+            str(model_dir / "joiner.int8.onnx"),
+            str(model_dir / "tokens.txt"),
             num_threads=2,
             provider="cpu",
             decoding_method="greedy_search",
@@ -26,4 +29,7 @@ class ParakeetTdt:
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", 8080), create_handler(ParakeetTdt())).serve_forever()
+    ThreadingHTTPServer(
+        (os.environ.get("PARAKEET_HOST", "0.0.0.0"), int(os.environ.get("PARAKEET_PORT", "8080"))),
+        create_handler(ParakeetTdt()),
+    ).serve_forever()

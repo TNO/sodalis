@@ -7,6 +7,7 @@ Depends on: 0030, 0034
 
 Final analysis: [docs/evaluations/stt-providers.md](../docs/evaluations/stt-providers.md).
 Related: [Mac-native STT and TTS options](../docs/evaluations/macos-speech-options.md).
+Follow-up comparison: [Cohere Transcribe 2 vs Parakeet](../docs/evaluations/cohere-transcribe-and-pocket-tts.md).
 Follow-up: [0042 Improving live STT captions](0042-live-stt-captions.md).
 
 ## Context

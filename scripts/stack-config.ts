@@ -212,12 +212,15 @@ export function resolveStack(settings: Settings): StackSelection {
     environment.STT_PROVIDER = stt;
   } else throw new Error(`Unsupported STT_PROVIDER "${stt}".`);
 
-  const tts = settings.TTS_PROVIDER || "piper";
+  const tts = settings.TTS_PROVIDER || "pocket-http";
   for (const name of ["AZURE_TTS_URL", "AZURE_TTS_KEY", "AZURE_TTS_VOICE"] as const) {
     if (tts !== "azure" && settings[name]) {
       throw new Error(`${name} requires TTS_PROVIDER=azure.`);
     }
   }
+  Object.assign(environment, {
+    POCKET_TTS_URL: "", POCKET_TTS_API_KEY: "", POCKET_TTS_VOICE: "",
+  });
   if (tts === "piper") {
     environment.TTS_PROVIDER = "piper-http";
     environment.PIPER_HTTP_URL = settings.PIPER_HTTP_URL
@@ -231,6 +234,14 @@ export function resolveStack(settings: Settings): StackSelection {
   } else if (tts === "piper-http") {
     environment.TTS_PROVIDER = tts;
     environment.PIPER_HTTP_URL = endpoint(settings.PIPER_HTTP_URL, "PIPER_HTTP_URL", true);
+  } else if (tts === "pocket-http") {
+    if (settings.PIPER_HTTP_URL) throw new Error("PIPER_HTTP_URL requires a Piper TTS provider.");
+    environment.POCKET_TTS_URL = endpoint(settings.POCKET_TTS_URL, "POCKET_TTS_URL");
+    if (!settings.POCKET_TTS_API_KEY?.trim()) throw new Error("Set POCKET_TTS_API_KEY.");
+    if (!settings.POCKET_TTS_VOICE?.trim()) throw new Error("Set POCKET_TTS_VOICE.");
+    environment.TTS_PROVIDER = tts;
+    environment.POCKET_TTS_API_KEY = settings.POCKET_TTS_API_KEY;
+    environment.POCKET_TTS_VOICE = settings.POCKET_TTS_VOICE;
   } else if (tts === "mock") {
     if (settings.PIPER_HTTP_URL) throw new Error("PIPER_HTTP_URL requires a Piper TTS provider.");
     environment.TTS_PROVIDER = tts;

@@ -5,6 +5,10 @@ Status: desk research and a **local four-prompt Mac speed trial** complete,
 model's Dutch tag, downloads, likes, or recent upload is not evidence of
 Dutch voice quality or practical speed.
 
+The historical deferral below was superseded by subsequent Pocket integration
+and the 2026-12-09 selection of `alba` as the local default. That preset was
+not part of this listening trial; see [local setup](../development-stack.md#run-the-local-speech-api-on-the-host).
+
 ## Summary and recommendation
 
 **User decision (2026-10-23): settle on Pocket TTS for now, using the

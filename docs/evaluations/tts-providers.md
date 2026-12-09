@@ -4,6 +4,9 @@ Status: complete, 2026-10-16. Measurements were taken from 2026-10-05 to
 2026-10-16. Commands to reproduce them are in
 [development-stack.md](../development-stack.md#evaluate-alternative-speech-synthesis).
 
+The 2026-12-09 default changed to Pocket TTS with `alba`; this earlier
+evaluation did not assess that voice.
+
 ## Summary and recommendation
 
 - **Local default: Piper `nl_NL-ronnie-medium`.** It replaces

@@ -9,14 +9,9 @@ function required(value: string | undefined, name: string): string {
   return value;
 }
 
-const referenceWav = new Uint8Array(
-  await readFile(
-    required(
-      process.env.POCKET_TTS_REFERENCE_WAV,
-      "POCKET_TTS_REFERENCE_WAV",
-    ),
-  ),
-);
+const referenceWav = process.env.POCKET_TTS_REFERENCE_WAV
+  ? new Uint8Array(await readFile(process.env.POCKET_TTS_REFERENCE_WAV))
+  : undefined;
 const app = await createPocketTtsHostService({
   nativeServerUrl: required(
     process.env.POCKET_TTS_NATIVE_URL,

@@ -80,8 +80,10 @@ it. These measurements are specific to synthetic samples and that machine.
 
 ## Text-to-speech
 
-The streamed TTS endpoint uses the Piper CLI and the male Netherlands-Dutch
-`nl_NL-ronnie-medium` voice. It was chosen in the
+The default TTS provider is Pocket TTS, configured through its host wrapper.
+See the [local speech setup](../../docs/development-stack.md#run-the-local-speech-api-on-the-host).
+The optional Piper CLI uses the male Netherlands-Dutch `nl_NL-ronnie-medium`
+voice. It was chosen in the
 [Dutch TTS evaluation](../../docs/evaluations/tts-providers.md) and replaces
 the earlier `nl_BE-nathalie-medium`. Install Piper separately, then download
 both the `.onnx` model and its matching `.onnx.json` configuration from the
@@ -108,9 +110,9 @@ other choices are `whisper-cpp` (`WHISPER_CPP_URL`), `whistle`
 (`WHISTLE_URL`), and opt-in cloud `azure` (`AZURE_STT_ENDPOINT`,
 `AZURE_STT_KEY`; Azure Speech real-time recognition, never selected
 implicitly; requires `ffmpeg` on `PATH` when run natively).
-`TTS_PROVIDER` defaults to `piper` (requires `PIPER_MODEL_PATH` and the
-matching `.onnx.json`). The speech service fails startup for missing settings
-or unknown provider IDs rather than falling back. Either role can instead
+`TTS_PROVIDER` defaults to `pocket-http` (requires `POCKET_TTS_URL`,
+`POCKET_TTS_API_KEY` and `POCKET_TTS_VOICE`). The speech service fails startup
+for missing settings or unknown provider IDs rather than falling back. Either role can instead
 select `mock`, a deterministic fixture with no engine dependencies.
 TTS text is split sentence-first into chunks before synthesis, with long
 sentences split at clauses and whitespace. `TTS_CHUNK_MAX_CHARACTERS` defaults
@@ -129,9 +131,9 @@ requires `AZURE_TTS_URL`, `AZURE_TTS_KEY`, and `AZURE_TTS_VOICE`.
 set. The server normalizes Dutch text before sending it to Pocket, and
 streams 24 kHz mono PCM16 to the existing browser speech route. It never
 falls back to a cloud provider. Pocket's native runtime and Q8 GGUF model
-must be installed separately on the Mac host; neither weights nor reference
-audio are part of this repository. See
-[`docs/development-stack.md`](../../docs/development-stack.md#use-pocket-tts-on-the-mac-host)
+are installed separately on the host; neither weights nor reference audio
+are part of this repository. See
+[`docs/development-stack.md`](../../docs/development-stack.md#run-the-local-speech-api-on-the-host)
 for host setup, endpoint security, and voice attribution.
 
 - `AZURE_TTS_URL` is a Speech or Foundry resource endpoint, or a regional

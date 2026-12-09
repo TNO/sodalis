@@ -30,6 +30,8 @@ engine seam, with no browser-to-engine access or silent cloud fallback.
 - Reference runtime and weights are user-local under `~/tts-trials`; never
   copy their artifacts into this repository.
 - See task 0036 and `docs/evaluations/dutch-tts-hugging-face.md`.
+- Model-card comparison and stack-selector enablement:
+  `docs/evaluations/cohere-transcribe-and-pocket-tts.md`.
 
 ## Agent Notes
 
@@ -42,3 +44,11 @@ engine seam, with no browser-to-engine access or silent cloud fallback.
   because the trial behavior and the runtime's streaming documentation
   disagree. The Pocket runtime API design was implemented independently;
   no tts-mlx source was copied.
+- 2026-12-09 Copilot: Added `pocket-http` to the normal stack selector with
+  explicit URL, bearer key and voice validation. The Compose speech service
+  forwards these settings to the existing host wrapper; no model was run and
+  no audio or cloud provider was contacted.
+- 2026-12-09 Copilot: User selected Pocket's `alba` preset as the default
+  for Dutch. Added a native local launcher for Parakeet, Pocket and the speech
+  API, with pinned downloads and a loopback-only wrapper. Windows remains
+  unverified.

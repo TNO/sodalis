@@ -3,6 +3,17 @@ import { createSpeechProviders } from "./providers.js";
 import { isStreamingEngine } from "./StreamingRecognition.js";
 
 describe("speech provider selection", () => {
+  it("defaults to Pocket TTS rather than silently selecting Piper", () => {
+    expect(() => createSpeechProviders({ STT_PROVIDER: "mock" })).toThrow("POCKET_TTS_URL");
+    const { tts } = createSpeechProviders({
+      STT_PROVIDER: "mock",
+      POCKET_TTS_URL: "http://127.0.0.1:8094",
+      POCKET_TTS_API_KEY: "test-key",
+      POCKET_TTS_VOICE: "alba",
+    });
+    expect(tts.voiceId).toBe("alba");
+  });
+
   it("selects STT and TTS independently and provides deterministic mocks", async () => {
     const { stt, tts } = createSpeechProviders({
       STT_PROVIDER: "mock",

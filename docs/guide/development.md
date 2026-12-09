@@ -11,6 +11,7 @@ Use Node.js 24 and the pinned pnpm version. Start with `pnpm install`.
 | Full local stack | `pnpm stack:config`, then `pnpm stack:up` | See [setup](./setup.md); provider choices and replay prerequisites come from `.env`. |
 | Frontend only | `pnpm dev` | Vite starts the desktop; without services, backend-dependent features are unavailable. |
 | Frontend with stack APIs | `SODALIS_API_GATEWAY_URL=http://127.0.0.1:4176 pnpm dev` | Start the stack first; Vite prints its own URL. |
+| Native speech | `pnpm speech:local` | Installs and runs Parakeet, Pocket TTS and the local speech API; see [local speech setup](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#run-the-local-speech-api-on-the-host). |
 | Individual services | `pnpm dev:speech`, `pnpm dev:ai`, `pnpm dev:home` | Each requires its own provider configuration; see [service development](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#develop-one-service-at-a-time). |
 | Companion workflow | Set `COMPANION_HARNESS=pi` on the AI service | The Pi harness is embedded in AI, not a separate service. It has different capabilities from turn mode. |
 

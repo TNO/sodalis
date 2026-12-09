@@ -165,6 +165,7 @@ jobs:
         run: |
           cp .env.example .env
           echo 'HOME_GRAPH_PASSWORD=synthetic-ci-password' >> .env
+          echo 'POCKET_TTS_API_KEY=synthetic-ci-key' >> .env
       - name: Published images
         run: pnpm stack:config
       - name: Locally built images

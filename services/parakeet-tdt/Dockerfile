@@ -10,7 +10,7 @@ RUN mkdir -p /models && for file in encoder.int8.onnx decoder.int8.onnx \
         -o "/models/${file}" || exit 1; \
     done
 WORKDIR /app
-COPY services/speech-http/server.py /app/speech_http.py
+COPY services/speech-http/server.py /app/server.py
 COPY services/parakeet-tdt/main.py /app/main.py
 EXPOSE 8080
 CMD ["python", "/app/main.py"]

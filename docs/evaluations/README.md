@@ -33,6 +33,7 @@ a single place to find conclusions.
 | [Mac-native STT and TTS options](macos-speech-options.md) | 0035, 0036 | Research complete; no new benchmarks |
 | [Dutch TTS providers](tts-providers.md) | 0036 | Complete |
 | [Alternate STT providers](stt-providers.md) | 0035 | Complete; Azure measured on private clips only, Redux not measured |
+| [Cohere Transcribe 2 STT and Pocket TTS](cohere-transcribe-and-pocket-tts.md) | 0035, 0036 | Desk research; no new model benchmark |
 | [Alternate LLM providers](llm-providers.md) | 0037 | Complete |
 | [Long-term memory](memory.md) | 0048, 0049, 0050, 0051 | Local evaluation complete; Azure ceiling deferred pending configuration and consent |
 | [CI test tiers and code quality tooling](ci-quality-and-tests.md) | 0065, 0066 | Complete |

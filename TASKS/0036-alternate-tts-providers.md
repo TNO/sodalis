@@ -7,6 +7,7 @@ Depends on: 0030, 0034
 
 Related: [Mac-native STT and TTS options](../docs/evaluations/macos-speech-options.md).
 Follow-up research: [Dutch TTS models on Hugging Face for a Mac host](../docs/evaluations/dutch-tts-hugging-face.md).
+Related evaluation: [Pocket TTS and Cohere Transcribe 2](../docs/evaluations/cohere-transcribe-and-pocket-tts.md).
 
 ## Context
 
@@ -43,7 +44,10 @@ without changing the Sodalis browser contract.
 - The final, consolidated analysis is in
   `docs/evaluations/tts-providers.md` (see `docs/evaluations/README.md`).
 
-## Current decision (2026-10-23)
+## Historical decision (2026-10-23)
+
+The deferral below was superseded by task 0059 and by the user's 2026-12-09
+selection of Pocket `alba` as the default.
 
 The user selected Pocket TTS for now, but explicitly asked not to begin
 Sodalis integration. The selection is recorded in
