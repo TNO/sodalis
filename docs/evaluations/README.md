@@ -37,7 +37,8 @@ a single place to find conclusions.
 | [Long-term memory](memory.md) | 0048, 0049, 0050, 0051 | Local evaluation complete; Azure ceiling deferred pending configuration and consent |
 | [CI test tiers and code quality tooling](ci-quality-and-tests.md) | 0065, 0066 | Complete |
 | [Companion harness graph retrieval](companion-harness.md) | 0067, 0070 | Provenance-backed offline sensor journey verified; live-model quality/latency unmeasured |
-| [Home Simulator tool-use tuning](home-simulator-tool-use.md) | 0098, 0099 | First cycle measured: 3/30 to 21/30 grounded passes; latest-reading candidate accepted, limitations recorded |
+| [Model-aware harness compatibility](model-harness-compatibility.md) | 0098 (related research) | Research complete; domain recovery prioritized, model-specific uplift unmeasured |
+| [Home Simulator tool-use tuning](home-simulator-tool-use.md) | 0098, 0099, 0100 | First cycle: 3/30 to 21/30; event-first index repeats 8/10 original tasks; expanded set 9/12, context-recovery gap |
 | [MetaHuman and Fab licensing](metahuman-fab-licensing.md) | 0054 | Research note; distribution questions open |
 | [Personal-assistant memory and embodiment for older adults](personal-assistant-memory-and-embodiment.md) | 0039, 0054 | Research complete; implementation and user validation remain |
 | [Pi ecosystem packages for the read-only email and calendar readers](pi-packages-for-account-readers.md) | 0072, 0074 | Research complete; no third-party/provider packages implemented |

@@ -378,11 +378,14 @@ match. While the bridge is still indexing, the result is `incomplete` with
 the bridge again within the per-workflow call budget. Without `latest`,
 history events and pagination are unchanged.
 
-Tool descriptions tell the model never to guess `sensor_uri` or `property`:
-an unfiltered `latest: true` call lists every observed sensor/property with its
-`target_uri`, and the `query_ontology` description includes a SELECT template
-that maps each target (labels may be Dutch) to the exact `sensor_uri` and
-`property` used in sensor events.
+Tool descriptions direct the model to discover unknown identifiers from
+unfiltered sensor events and copy exact `sensor_uri` and `property` values.
+An unfiltered `latest: true` call lists the observed sensor/property combinations
+with their `target_uri`, subject to the index and result bounds above.
+`query_ontology` remains available for static context queries, but its
+description does not offer a competing sensor-discovery template. This
+description-only candidate retains the index and source-feedback behavior;
+see the [tool-use evaluation](../../docs/evaluations/home-simulator-tool-use.md).
 
 An empty sensor lookup (latest or history) with a sensor or property filter
 includes bounded `source_feedback` from one index snapshot. `observed` means

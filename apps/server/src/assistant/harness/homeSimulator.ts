@@ -133,11 +133,11 @@ const Offset = Type.Optional(Type.Integer({ minimum: 0, maximum: 1_000_000 }));
 const sensorParameters = Type.Object({
   sensor_uri: Type.Optional(Type.String({
     minLength: 1, maxLength: 300,
-    description: "Exact sensor_uri from a returned event or query_ontology, never guessed; not the room or target_uri. Omit to discover sensors.",
+    description: "Exact sensor_uri copied from a returned sensor event, not the room or target_uri. Omit to discover sensors.",
   })),
   property: Type.Optional(Type.String({
     minLength: 1, maxLength: 300,
-    description: "Exact case-sensitive property from a returned event or query_ontology, never guessed. Omit to discover properties.",
+    description: "Exact case-sensitive property copied from a returned sensor event. Omit to discover properties.",
   })),
   start: Type.Optional(Timestamp),
   end: Type.Optional(Timestamp),
@@ -343,11 +343,9 @@ export const SENSOR_IDENTIFIER_QUERY = "PREFIX app: <https://example.org/regiode
   "BIND(STRAFTER(STR(?observed), STR(app:)) AS ?property) OPTIONAL { ?target rdfs:label ?label } }";
 
 const descriptions: Record<SimulatorToolName, string> = {
-  query_sensor_data: "Never guess sensor_uri or property. To obtain exact identifiers, call latest=true without sensor_uri and property (every observed sensor/property with its target_uri), or use query_ontology. target_uri identifies the observed room or entity, not the sensor. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Empty filtered lookups include source feedback from observed sources, not proof of sensor absence. Without latest, observations are oldest first; follow next_after_sequence when has_more is true. End is clamped to the replay clock.",
+  query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. Empty filtered lookups include source feedback from visible observations, not proof of sensor absence. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. End is clamped to the replay clock.",
   get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. Page with offset and next_offset.",
-  query_ontology: "Query the static Home Simulator context ontology with local read-only SPARQL SELECT or ASK only, without inference. Other queries are refused as invalid_arguments. SELECT rows are bounded; narrow the query when truncated. " +
-    "This query maps each observed target (labels may be Dutch) to the exact sensor_uri and property used by query_sensor_data: " +
-    SENSOR_IDENTIFIER_QUERY,
+  query_ontology: "Query the static Home Simulator context ontology with local read-only SPARQL SELECT or ASK only, without inference. Other queries are refused as invalid_arguments. SELECT rows are bounded; narrow the query when truncated.",
   query_weather: "Read Home Simulator weather available at the replay clock: observations by default, or forecasts (which may describe future valid times). Oldest first; page with offset and next_offset. The first row is not necessarily latest, especially when has_more is true. Availability is not wall-clock freshness.",
   get_agenda: "Read the Home Simulator agenda available at the replay clock, including later appointments in the simulated day. Page with offset and next_offset. Dialogue cannot modify appointments.",
 };

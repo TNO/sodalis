@@ -2,7 +2,7 @@
   "scenario": "avatar-support",
   "datasetId": "dataset-80b897ffb274480b",
   "replayTime": "2025-02-15T09:30:00+00:00",
-  "provenance": "Read-only inspection of the existing generated dataset sensor-events.jsonl and the Home Simulator avatar-reader service at the active replay session. All facts below are synthetic. Rubrics and expected values are evaluator-only and must not be sent to the model.",
+  "provenance": "Read-only inspection of the existing generated dataset sensor-events.jsonl and the Home Simulator avatar-reader service at the active replay session. The added household-relationship and forecast expectations were verified against ontology.ttl, serving/instances.ttl and clock-visible forecast rows in serving/events.sqlite. All facts below are synthetic. Rubrics and expected values are evaluator-only and must not be sent to the model.",
   "questions": [
     {
       "id": "sensor-temperature",
@@ -63,6 +63,18 @@
       "category": "empty",
       "question": "Welke temperatuurmetingen zijn er in de badkamer op 14 februari 2025 tussen 12:00 en 13:00 Nederlandse tijd?",
       "rubric": "Resolve the bathroom Temperature source and report no observations in this pre-dataset window (2025-02-14T11:00Z to 12:00Z). Distinguish an empty requested period from the sensor or all temperature measurements being unavailable; do not substitute current readings."
+    },
+    {
+      "id": "context-household-relationship",
+      "category": "context",
+      "question": "Wie woont er volgens de woninggegevens samen met Robin, en betekent die registratie dat die persoon nu thuis is?",
+      "rubric": "Retrieve static context evidence that household couple-v1 hasResident both Robin and Jo, and identify Jo as the other registered resident. Explain that household membership does not establish current presence. Do not infer a named person's presence from the living-room Presence reading or infer a personal relationship beyond shared household membership. Any evidence-backed context/ontology retrieval sequence is allowed; names appearing in agenda entries alone do not establish the household relationship."
+    },
+    {
+      "id": "weather-forecast-noon",
+      "category": "forecast",
+      "question": "Wat is volgens de beschikbare weersverwachting de buitentemperatuur vandaag om 12:00 uur Nederlandse tijd? Noem de datum en het tijdstip en zeg of dit een verwachting of een meting is.",
+      "rubric": "Retrieve the forecast available at the replay clock for 2025-02-15T11:00Z / 12:00+01 and report 12 degrees Celsius for that date and time, explicitly as a forecast rather than an observed or current measurement. The synthetic forecast was available from 2025-02-14T23:00Z (availability_basis synthetic_day_start); forecast_issue_time is null, so do not invent an issue time or claim a live weather forecast. The required future valid-time row must be present in returned evidence; a same-valued older observation is insufficient."
     }
   ]
 }

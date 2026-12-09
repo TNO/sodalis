@@ -1228,6 +1228,12 @@ synthetic dataset and replay time recorded in that file. Rubrics stay local:
 only the question is submitted to the workflow. Do not advance the replay
 during a comparison. No speech APIs are involved.
 
+The manifest currently has twelve questions: the original ten are unchanged,
+followed by household-context/relationship and forecast questions. Report the
+original-ten and added-question results separately. At eight model turns per
+question, one pass permits at most 96 calls; thirteen questions would permit
+104 and would not fit a 100-call authorization.
+
 To run a dedicated AI service without restarting the shared stack, verify the
 selected `.env` first, then in a separate terminal run (choose an unused port):
 

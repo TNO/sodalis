@@ -201,14 +201,70 @@ without voice or UI. No new evaluation-only production seam is required.
   following the [evaluation conventions](../docs/evaluations/README.md), index
   it there, and link it here. Keep setup/reproduction commands in the
   development-stack guide. Do not create a speculative results report.
-- No baseline measurements, implementation changes, or Azure calls are claimed
-  by publication of this spec.
+- At publication, no baseline measurements, implementation changes, or Azure
+  calls were claimed; later execution is recorded below and in the evaluation.
 - Implementation and the first reviewed tuning cycle are tracked together in
   [0099](0099-home-simulator-first-tuning-cycle.md). This is an execution ticket,
   not a prerequisite on another harness roadmap task.
 - Measured findings are consolidated in the
   [Home Simulator tool-use evaluation](../docs/evaluations/home-simulator-tool-use.md).
+- Related research on model-specific tool conventions, possible benefits and
+  drawbacks for the companion, and evidence needed before adding profiles is in
+  [Model-aware harness compatibility](../docs/evaluations/model-harness-compatibility.md).
+  This investigation does not expand this spec's single-model execution scope
+  or authorize additional cloud runs.
 - The first cycle is complete: grounded success improved from 3/30 to 21/30,
   final review findings were fixed, and local test, typecheck, and build gates
-  passed. Further tuning remains iterative work under fresh cloud consent;
-  all 80 authorized question submissions have been used.
+  passed. The first cycle's 80 authorized question submissions were used.
+
+## Agent Notes
+
+- 2026-11-25: With explicit approval for another maximum 100 LLM calls,
+  appended two grounded questions combining household context/relationships
+  and testing a noon forecast. The original ten question/rubric objects are
+  unchanged. The separately confirmed twelve-question invocation allowed at
+  most 96 calls and scored 9/12: 8/10 original tasks and 1/2 additions.
+  Forecast paging passed; a guessed context URI followed by no recovery
+  caused an unsupported claim that household records were unavailable.
+  Ontology was not called. The audit recorded 33 SDK-converted provider
+  contexts and 21 tool dispatches, not independent wire counts. No production
+  code changed, no replay advance was needed, both owned services were stopped,
+  and no rerun is authorized. See the
+  [expanded evaluation](../docs/evaluations/home-simulator-tool-use.md#follow-up-expanded-context-and-forecast-evaluation).
+- 2026-11-25: With a new 100-LLM-call ceiling and explicit approval of the
+  disclosed 80-call plan, ran one ten-question event-first discovery ablation.
+  Only sensor/ontology discovery descriptions changed; the latest-reading
+  index and runtime contracts stayed intact. Grounded success was 8/10, all
+  four latest-sensor questions passed, and unsupported absence claims were
+  0/10. The audit recorded 24 SDK-converted provider contexts and 14 tool
+  dispatches (not wire counts). Weather and full-range summaries still failed.
+  `pnpm test`, `pnpm typecheck` and `pnpm build` passed. Both owned services
+  were stopped; no rerun or confirmation invocation is authorized. See the
+  [measured ablation](../docs/evaluations/home-simulator-tool-use.md#follow-up-event-first-discovery-ablation).
+- 2026-11-25: Investigated the latest-index discrepancy offline. Captured
+  contexts show changed sensor/ontology discovery descriptions, not a missing
+  sensor tool or changed system prompt. Replayed all seven empty ontology
+  queries read-only; the supplied template instead returns four correct
+  bindings on the same dataset. The current index selects payloads identical
+  to candidate 3 from all 1,307 visible events; the public sensor adapter
+  retains recovery feedback. All 59 focused bridge/index and sensor-tool
+  tests pass. No production code, cloud invocation, replay advance or
+  external-checkout write was needed. Conclusions and the proposed
+  consent-gated description-only ablation are in the
+  [consolidated investigation](../docs/evaluations/home-simulator-tool-use.md#discrepancy-investigation-offline).
+- 2026-11-25: With a separate 100-model-call ceiling, ran one exploratory
+  ten-question pass of the spec 0100 latest-reading-index candidate against
+  the same dataset, replay clock and Azure deployment. It scored 2/10 with
+  seven unsupported absence claims, versus candidate 3's 21/30 across three
+  passes. The audit recorded no `query_sensor_data` dispatches; seven ontology
+  lookups returned `no_data`, and the weather query used an older row. The
+  latest-index candidate is not promoted; see the
+  [consolidated evaluation](../docs/evaluations/home-simulator-tool-use.md).
+  The plan was capped at 80 model calls (19 SDK-converted provider-context
+  records and nine tool dispatches were recorded; these are not wire counts).
+  One exploratory pass is not a confirmation checkpoint. Obtain fresh,
+  per-invocation consent before any further Azure evaluation.
+- 2026-11-25: The initial execute preflight used `Z` instead of the bridge's
+  exact `+00:00` clock spelling and stopped before creating a run file or
+  submitting a question. The measured run used the exact bridge clock; no
+  submissions were repeated.

@@ -218,9 +218,9 @@ These are historical tasks, not ready-to-run backlog or completed features:
 - [x] [0095 Add the replay advance script](0095-home-simulator-advance-script.md) *(needs 0094)*
 - [x] [0096 Add the Home Simulator assistant tools and simulated now](0096-home-simulator-assistant-tools.md) *(spec 0092; parallel to 0093)*
 - [x] [0097 Document the Home Simulator path, add the live test, accept ADR 0009](0097-home-simulator-documentation-and-live-test.md) *(needs 0093–0096)*
-- [x] [0098 Spec: Iterative Home Simulator tool-use tuning](0098-home-simulator-harness-tuning-spec.md) *(first cycle complete; no task dependencies; further Azure runs require consent)*
+- [x] [0098 Spec: Iterative Home Simulator tool-use tuning](0098-home-simulator-harness-tuning-spec.md) *(first cycle complete; event-first index repeats 8/10 original tasks, expanded set 9/12 with a context-recovery gap; further Azure runs require per-invocation consent)*
 - [x] [0099 Implement the first Home Simulator tuning cycle](0099-home-simulator-first-tuning-cycle.md) *(spec 0098; 3/30 to 21/30 grounded passes; reviewed and validated)*
-- [x] [0100 Spec: Incremental latest readings and grounded sensor identifiers](0100-home-simulator-latest-reading-index-spec.md) *(needs 0099; slices 0101–0103; unmeasured with Azure)*
+- [x] [0100 Spec: Incremental latest readings and grounded sensor identifiers](0100-home-simulator-latest-reading-index-spec.md) *(needs 0099; slices 0101–0103; ontology-discovery pass 2/10; event-first ablation 8/10, confirmation pending)*
 - [x] [0101 Add the bridge's latest-reading index](0101-bridge-latest-reading-index.md) *(spec 0100)*
 - [x] [0102 Serve latest readings and source feedback from the index](0102-assistant-latest-readings-from-index.md) *(needs 0101)*
 - [x] [0103 Document the latest-reading index](0103-document-latest-reading-index.md) *(needs 0101, 0102)*

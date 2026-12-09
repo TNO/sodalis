@@ -197,6 +197,13 @@ Index behavior (implementation, observable through the endpoint):
 
 ## Agent Notes
 
+- 2026-11-25: A separately approved tuning ablation under spec 0098 supersedes
+  the model-facing discovery descriptions above: sensor identifiers are again
+  discovered from events, without offering the ontology template as an
+  alternative in tool descriptions. The index, source feedback and runtime
+  contracts are unchanged. One exploratory pass scored 8/10 with no unsupported
+  absence claims; repeated confirmation is pending fresh consent. See the
+  [consolidated evaluation](../docs/evaluations/home-simulator-tool-use.md#follow-up-event-first-discovery-ablation).
 - 2026-11-25: Design reviewed by a GPT-6 Luna rubber-duck agent. Addressed:
   bounded `catching_up` wait plus uncached retryable result (blocker: a slow
   catch-up would hit the 4 s tool timeout, which is cached per workflow);
