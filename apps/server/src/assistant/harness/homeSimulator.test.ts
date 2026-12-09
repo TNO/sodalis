@@ -23,6 +23,28 @@ function reading(sensor_uri: string, target_uri: string, property: string, extra
 function snapshot(readings: Record<string, unknown>[], extra: Record<string, unknown> = {}) {
   return { simulationTime: SIMULATION_TIME, readings, truncated: false, ...extra };
 }
+const NOT_PRESENT = "Entity is not present in this dataset context.";
+function entity(name: string, types: string[], label = name) {
+  return { uri: `https://example.org/${name}`, name: label, types };
+}
+/** Rejects every entity_uri as not present and serves the unfiltered listing by offset, like the Home Simulator. */
+function serveContext(h: Awaited<ReturnType<typeof setup>>, entities: Record<string, unknown>[],
+  page: (offset: number, limit: number) => Record<string, unknown> | number = (offset, limit) => ({
+    entities: entities.slice(offset, offset + limit), has_more: offset + limit < entities.length,
+    next_offset: offset + limit, inference: "none",
+  })) {
+  h.replies.set("/tools/get_context", { body: null,
+    statusFor: (request) => request.entity_uri ? 422 : typeof page(Number(request.offset ?? 0), Number(request.limit)) === "number"
+      ? page(Number(request.offset ?? 0), Number(request.limit)) as number : 200,
+    respond: (request) => {
+      if (request.entity_uri) return { error: NOT_PRESENT };
+      const reply = page(Number(request.offset ?? 0), Number(request.limit));
+      return typeof reply === "number" ? { error: "unavailable" } : reply;
+    } });
+}
+function listingOffsets(h: Awaited<ReturnType<typeof setup>>) {
+  return h.requests.filter(({ path, body }) => path === "/tools/get_context" && !body.entity_uri).map(({ body }) => body.offset);
+}
 async function call(tools: ReturnType<typeof createHomeTools>, name: string, params: object = {}, signal?: AbortSignal) {
   const tool = tools.find((candidate) => candidate.name === name)!;
   const result = await tool.execute("call", params as never, signal, undefined, undefined as never);
@@ -376,13 +398,119 @@ describe("Home Simulator assistant tools", () => {
       status: "invalid_arguments",
       reason: expect.stringMatching(/not present.*copy one uri exactly from candidates/i),
       candidates: [
-        { uri: "https://example.org/walking-v1/home", label: "Sam's apartment" },
-        { uri: "https://example.org/walking-v1/sam", label: "Sam" },
+        { uri: "https://example.org/walking-v1/home", label: "Sam's apartment", types: ["https://example.org/Home"] },
+        { uri: "https://example.org/walking-v1/sam", label: "Sam", types: ["https://example.org/Person"] },
       ],
-      candidates_truncated: false,
+      candidates_truncated: false, listing_complete: true, listed_entities: 2,
     });
     expect(h.requests.filter(({ path }) => path === "/tools/get_context").map(({ body }) => body)).toEqual([
       { entity_uri: "home:house_01", limit: 50 }, { limit: 50, offset: 0 },
+    ]);
+  });
+
+  it("selects type-diverse candidates without duplicates, keeping untyped and multiply typed entities", async () => {
+    const h = await setup();
+    const [kitchen, oven, mystery, both] = ["urn:x:Room", "urn:y:Appliance", "urn:z:Thing", "urn:w:Mixed"];
+    serveContext(h, [
+      entity("kitchen", [kitchen!]), entity("oven", [oven!, both!, oven!]),
+      { uri: "https://example.org/untyped", name: "Untyped" }, entity("odd", [mystery!, both!]),
+    ]);
+    const result = await call(h.tools, "get_context", { entity_uri: "home" });
+    expect(result).toMatchObject({ candidates_truncated: false, listing_complete: true, listed_entities: 4 });
+    expect(result.candidates).toEqual([
+      { uri: "https://example.org/kitchen", label: "kitchen", types: [kitchen] },
+      { uri: "https://example.org/oven", label: "oven", types: [oven, both] },
+      { uri: "https://example.org/untyped", label: "Untyped", types: [] },
+      { uri: "https://example.org/odd", label: "odd", types: [mystery, both] },
+    ]);
+  });
+
+  it("prefers rare types over a large common type and reports per-type omissions within budget", async () => {
+    const h = await setup();
+    const device = "https://example.org/ontology#Device";
+    const entities = [
+      ...Array.from({ length: 300 }, (_, index) => entity(`device-${index}`, [device], `Device number ${index} in the home`)),
+      entity("sam", ["https://example.org/ontology#Person"], "Sam"),
+      entity("walking-v1", ["https://example.org/ontology#Household", "https://example.org/ontology#Group"], "walking-v1"),
+      { uri: "https://example.org/loose", name: "Loose" },
+    ];
+    serveContext(h, entities);
+    const result = await call(h.tools, "get_context", { entity_uri: "home" });
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(12_000);
+    const candidates = result.candidates as { uri: string }[];
+    const uris = candidates.map(({ uri }) => uri);
+    expect(uris).toEqual(expect.arrayContaining([
+      "https://example.org/sam", "https://example.org/walking-v1", "https://example.org/loose", "https://example.org/device-0",
+    ]));
+    expect(new Set(uris).size).toBe(uris.length);
+    const devices = candidates.length - 3;
+    expect(devices).toBeGreaterThan(0);
+    expect(result).toMatchObject({
+      candidates_truncated: true, listing_complete: true, listed_entities: 303, included_candidates: candidates.length,
+      continuation: expect.stringMatching(/omit entity_uri.*offset.*next_offset/i),
+    });
+    expect(result.type_counts).toEqual([
+      { type: null, listed: 1, included: 1, omitted: 0 },
+      { type: "https://example.org/ontology#Group", listed: 1, included: 1, omitted: 0 },
+      { type: "https://example.org/ontology#Household", listed: 1, included: 1, omitted: 0 },
+      { type: "https://example.org/ontology#Person", listed: 1, included: 1, omitted: 0 },
+      { type: device, listed: 300, included: devices, omitted: 300 - devices },
+    ]);
+  });
+
+  it("pages the context listing so a candidate on the last page is surfaced with its types", async () => {
+    const h = await setup();
+    const entities = [
+      ...Array.from({ length: 100 }, (_, index) => entity(`device-${index}`, ["https://example.org/Device"])),
+      entity("sam", ["https://example.org/Person"], "Sam"),
+    ];
+    serveContext(h, entities);
+    const result = await call(h.tools, "get_context", { entity_uri: "home" });
+    expect(result).toMatchObject({ status: "invalid_arguments", listing_complete: true, listed_entities: 101 });
+    expect(result.candidates).toContainEqual({ uri: "https://example.org/sam", label: "Sam", types: ["https://example.org/Person"] });
+    expect(listingOffsets(h)).toEqual([0, 50, 100]);
+  });
+
+  it.each([
+    ["a repeated next_offset", (offset: number) => ({ entities: [entity(`e${offset}`, ["urn:t"])], has_more: true, next_offset: offset }),
+      [0], [0], /unusable next_offset/, undefined],
+    ["a skipping next_offset", (offset: number) => ({ entities: [entity(`e${offset}`, ["urn:t"])], has_more: true, next_offset: offset + 7 }),
+      [0], [0], /unusable next_offset/, undefined],
+    ["a later-page failure", (offset: number) => offset === 0
+      ? { entities: [entity("e0", ["urn:t"])], has_more: true, next_offset: 1 } : 503,
+      [0], [0, 1], /offset 1 could not be read/, 1],
+    ["the page cap", (offset: number) => ({ entities: [entity(`e${offset}`, ["urn:t"])], has_more: true, next_offset: offset + 1 }),
+      [0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7], /cap of 400/, 8],
+  ] as const)("reports an incomplete candidate scan after %s while keeping earlier candidates", async (_, page, offsets, requested, reason, next) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = await setup();
+    serveContext(h, [], page);
+    const result = await call(h.tools, "get_context", { entity_uri: "home" });
+    expect(result).toMatchObject({
+      status: "invalid_arguments", reason: expect.stringMatching(/not known to be absent/),
+      candidates: offsets.map((offset) => ({ uri: `https://example.org/e${offset}` })),
+      candidates_truncated: false, listing_complete: false, listing_incomplete_reason: expect.stringMatching(reason),
+      continuation: expect.stringMatching(/omit entity_uri/),
+    });
+    expect(result.listing_next_offset).toBe(next);
+    expect(listingOffsets(h)).toEqual(requested);
+  });
+
+  it("leaves other get_context refusals, entity reads and ordinary paged listings unchanged", async () => {
+    const h = await setup();
+    const read = { entity: "https://example.org/sam", properties: [{ predicate: "urn:name", value: "Sam" }], has_more: false };
+    const page = { entities: [entity("sam", ["urn:Person"])], has_more: true, next_offset: 51 };
+    h.replies.set("/tools/get_context", { body: null,
+      statusFor: (request) => request.entity_uri === "bad" ? 422 : 200,
+      respond: (request) => request.entity_uri === "bad" ? { error: "entity_uri must be an absolute IRI." }
+        : request.entity_uri ? read : page });
+    expect(await call(h.tools, "get_context", { entity_uri: "bad" }))
+      .toEqual({ status: "invalid_arguments", reason: "entity_uri must be an absolute IRI." });
+    expect(await call(h.tools, "get_context", { entity_uri: "https://example.org/sam" }))
+      .toMatchObject({ ...read, status: "ok" });
+    expect(await call(h.tools, "get_context", { offset: 50 })).toMatchObject({ ...page, status: "ok" });
+    expect(h.requests.filter(({ path }) => path === "/tools/get_context").map(({ body }) => body)).toEqual([
+      { entity_uri: "bad", limit: 50 }, { entity_uri: "https://example.org/sam", limit: 50 }, { offset: 50, limit: 50 },
     ]);
   });
 

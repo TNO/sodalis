@@ -231,4 +231,4 @@ These are historical tasks, not ready-to-run backlog or completed features:
 - [x] [0108 Turn unknown identifiers into corrective feedback](0108-corrective-feedback-for-unknown-identifiers.md) *(spec 0098 revision; first tuning intervention)*
 - [x] [0109 Guide whole-window sensor questions to changes and summary](0109-guide-whole-window-sensor-questions.md) *(needs 0108; second tuning intervention)*
 - [x] [0110 Clarify window series results](0110-clarify-window-series-results.md) *(needs 0109; deterministic fixes found by the 0109 run)*
-- [ ] [0111 Page all context candidates for unknown entity URIs](0111-complete-context-candidates-for-unknown-identifiers.md) *(needs 0110; bounded, type-diverse candidate recovery; ontology feedback deferred)*
+- [x] [0111 Page all context candidates for unknown entity URIs](0111-complete-context-candidates-for-unknown-identifiers.md) *(needs 0110; bounded, type-diverse candidate recovery; ontology feedback deferred)*

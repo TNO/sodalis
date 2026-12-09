@@ -481,30 +481,127 @@ function windowResult(events: Record<string, unknown>[], args: Record<string, un
 }
 
 const CANDIDATE_BUDGET = 12_000;
+const CONTEXT_SCAN = { pages: 8, pageSize: 50 } as const;
+
+interface ContextCandidate { uri: string; label: string; types: string[] }
+
+type ContextScan = { entities: ContextCandidate[]; complete: true } |
+  { entities: ContextCandidate[]; complete: false; reason: string; nextOffset?: number };
+
+function contextCandidate(entity: unknown): ContextCandidate | undefined {
+  if (!isRecord(entity) || typeof entity.uri !== "string" || entity.uri.length > 300) return undefined;
+  const types = Array.isArray(entity.types)
+    ? [...new Set(entity.types.filter((type): type is string => typeof type === "string" && type.length > 0 && type.length <= 300))]
+    : [];
+  return { uri: entity.uri, label: typeof entity.name === "string" ? entity.name.slice(0, 200) : entity.uri, types };
+}
+
+/** Reads unfiltered listing pages up to the cap; undefined when the first page cannot be read. */
+async function scanContext(bridge: HomeSimulatorBridge, signal: AbortSignal): Promise<ContextScan | undefined> {
+  const byUri = new Map<string, ContextCandidate>();
+  const entities = () => [...byUri.values()];
+  let offset = 0;
+  for (let page = 0; page < CONTEXT_SCAN.pages; page += 1) {
+    const listing = await bridge.call("get_context", { limit: CONTEXT_SCAN.pageSize, offset }, signal);
+    if (listing.status !== "ok" || !Array.isArray(listing.data.entities)) {
+      if (page === 0) return undefined;
+      return { entities: entities(), complete: false, nextOffset: offset,
+        reason: `The listing page at offset ${offset} could not be read, so the candidate scan is incomplete; entities from that page on were not checked and are not known to be absent.` };
+    }
+    const rows = listing.data.entities as unknown[];
+    for (const row of rows) {
+      const candidate = contextCandidate(row);
+      if (candidate && !byUri.has(candidate.uri)) byUri.set(candidate.uri, candidate);
+    }
+    if (listing.data.has_more !== true) return { entities: entities(), complete: true };
+    const next = listing.data.next_offset;
+    if (rows.length === 0 || next !== offset + rows.length) {
+      return { entities: entities(), complete: false,
+        reason: `The listing returned an unusable next_offset after offset ${offset}, so the candidate scan is incomplete; later entities were not checked and are not known to be absent.` };
+    }
+    offset = next;
+  }
+  return { entities: entities(), complete: false, nextOffset: offset,
+    reason: `The candidate scan stopped at its cap of ${CONTEXT_SCAN.pages * CONTEXT_SCAN.pageSize} listed entities; later entities were not checked and are not known to be absent.` };
+}
+
+const CONTINUATION = "To see every entity, omit entity_uri and call get_context with offset 0, then repeat with offset set to next_offset while has_more is true.";
+const TYPE_SUMMARY_BUDGET = 4_000;
+
+/** Groups by type membership (an untyped group has type null), rarest first with stable type-IRI tie-breaking. */
+function typeGroups(entities: ContextCandidate[]): { type: string | null; members: ContextCandidate[] }[] {
+  const groups = new Map<string | null, ContextCandidate[]>();
+  for (const entity of entities) {
+    for (const type of entity.types.length > 0 ? entity.types : [null]) groups.set(type, [...groups.get(type) ?? [], entity]);
+  }
+  return [...groups].map(([type, members]) => ({ type, members }))
+    .sort((a, b) => (a.members.length - b.members.length) || (a.type ?? "").localeCompare(b.type ?? "", "en"));
+}
+
+/** Round-robin over type groups, so each type gets a candidate before common types repeat. */
+function diverseOrder(entities: ContextCandidate[]): ContextCandidate[] {
+  const groups = typeGroups(entities);
+  const chosen = new Set<string>();
+  const order: ContextCandidate[] = [];
+  const cursors = groups.map(() => 0);
+  while (order.length < entities.length) {
+    groups.forEach(({ members }, index) => {
+      while (cursors[index]! < members.length && chosen.has(members[cursors[index]!]!.uri)) cursors[index]! += 1;
+      const next = members[cursors[index]!];
+      if (next) { chosen.add(next.uri); order.push(next); }
+    });
+  }
+  return order;
+}
 
 /** Adds copyable entities from the unfiltered listing to a rejected entity_uri, or keeps the original refusal. */
 async function withContextCandidates(
   bridge: HomeSimulatorBridge, refusal: { status: "invalid_arguments"; reason: string }, signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
   if (!/not present/i.test(refusal.reason)) return refusal;
-  const listing = await bridge.call("get_context", { limit: 50, offset: 0 }, signal);
-  if (listing.status !== "ok" || !Array.isArray(listing.data.entities)) return refusal;
-  const entities = listing.data.entities as unknown[];
-  const candidates: Record<string, string>[] = [];
-  let size = 0;
-  for (const entity of entities) {
-    if (!isRecord(entity) || typeof entity.uri !== "string" || entity.uri.length > 300) continue;
-    const candidate = { uri: entity.uri, label: typeof entity.name === "string" ? entity.name.slice(0, 200) : entity.uri };
-    size += JSON.stringify(candidate).length + 1;
-    if (size > CANDIDATE_BUDGET) break;
-    candidates.push(candidate);
-  }
-  if (candidates.length === 0) return refusal;
-  return {
-    status: "invalid_arguments",
-    reason: `${refusal.reason} Copy one uri exactly from candidates as entity_uri, or omit entity_uri to list entities.`,
-    candidates, candidates_truncated: candidates.length < entities.length || listing.data.has_more === true,
+  const scan = await scanContext(bridge, signal);
+  if (!scan || scan.entities.length === 0) return refusal;
+  const position = new Map(scan.entities.map((entity, index) => [entity.uri, index]));
+  const groups = typeGroups(scan.entities);
+  const feedback = (included: ContextCandidate[]): Record<string, unknown> => {
+    const truncated = included.length < scan.entities.length;
+    const result: Record<string, unknown> = {
+      status: "invalid_arguments",
+      reason: `${refusal.reason} Copy one uri exactly from candidates as entity_uri; types show what each entity is.` +
+        (truncated || !scan.complete ? " Entities missing from candidates are not known to be absent." : ""),
+      candidates: [...included].sort((a, b) => position.get(a.uri)! - position.get(b.uri)!),
+      candidates_truncated: truncated, listing_complete: scan.complete, listed_entities: scan.entities.length,
+    };
+    if (!scan.complete) {
+      result.listing_incomplete_reason = scan.reason;
+      if (scan.nextOffset !== undefined) result.listing_next_offset = scan.nextOffset;
+    }
+    if (truncated) {
+      const uris = new Set(included.map(({ uri }) => uri));
+      const counts: Record<string, unknown>[] = [];
+      let size = 0;
+      for (const { type, members } of groups) {
+        const count = members.filter(({ uri }) => uris.has(uri)).length;
+        const entry = { type, listed: members.length, included: count, omitted: members.length - count };
+        size += JSON.stringify(entry).length + 1;
+        if (size > TYPE_SUMMARY_BUDGET) break;
+        counts.push(entry);
+      }
+      Object.assign(result, { included_candidates: included.length, type_counts: counts,
+        ...(counts.length < groups.length ? { type_counts_omitted: groups.length - counts.length } : {}),
+        type_counts_note: "Counts are per type membership; an entity with several types counts in each." });
+    }
+    if (truncated || !scan.complete) result.continuation = CONTINUATION;
+    return result;
   };
+  const fits = (included: ContextCandidate[]) => JSON.stringify(feedback(included)).length <= CANDIDATE_BUDGET;
+  if (fits(scan.entities)) return feedback(scan.entities);
+  const included: ContextCandidate[] = [];
+  for (const candidate of diverseOrder(scan.entities)) {
+    if (!fits([...included, candidate])) break;
+    included.push(candidate);
+  }
+  return included.length === 0 ? refusal : feedback(included);
 }
 
 /** Maps each observed target to the sensor_uri and property used in sensor events (labels may be Dutch). */
@@ -515,7 +612,7 @@ export const SENSOR_IDENTIFIER_QUERY = "PREFIX app: <https://example.org/regiode
 
 const descriptions: Record<SimulatorToolName, string> = {
   query_sensor_data: "When sensor identifiers or properties are unknown, omit sensor_uri and property to discover them from events: each event includes sensor_uri, target_uri and property. Use exact returned values; target_uri identifies the observed room or entity, not the sensor. A sensor_uri or property never observed up to the replay clock returns invalid_arguments with source_feedback.sources to copy from; that is not proof the device is absent. Other empty filtered lookups include source feedback from visible observations. For latest readings use latest=true: it returns the latest reading by timestamp per sensor/property at the replay clock; incomplete means latest is unknown (retry the identical call when retryable is true). Without latest, observations are oldest first; follow next_after_sequence when has_more is true. For hours or a whole day use summary=true for min, max, count, first or last, or changes=true for when something was on, open or changed, not raw pages: each scans the whole start/end window and returns series per sensor/property, or incomplete when the window is too large to scan; narrow it then. Series that do not fit are listed in omitted; request each with its sensor_uri and property. End is clamped to the replay clock; omit it for windows up to now. Give timestamps an explicit offset copied from the replay clock, not assumed local time. Each event has sensor_uri, target_uri, property, timestamp, value, unit, event_type and sequence. A watt Power reading also has state, Sodalis's interpretation of the raw value (kept as value), not a simulator reading: off at 0 W, standby above 0 and under 5 W, on at 5 W or more.",
-  get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. An entity_uri that is not present returns invalid_arguments with candidates (uri and label): copy one uri exactly, or list entities. Page with offset and next_offset.",
+  get_context: "Read static Home Simulator household, room and device context. Omit entity_uri to list entities; supply a returned URI to read its properties. An entity_uri that is not present returns invalid_arguments with candidates (uri, label and type IRIs) from up to 400 listed entities: copy one uri exactly. When candidates_truncated is true, the bounded candidates are spread across types and type_counts shows included and omitted entities per type; when listing_complete is false, the scan stopped early. Either way, missing entities are not absent: omit entity_uri and page the listing from offset 0 with next_offset while has_more is true. Page with offset and next_offset.",
   query_ontology: "Query the static Home Simulator context ontology with local read-only SPARQL SELECT or ASK only, without inference. Other queries are refused as invalid_arguments. SELECT rows are bounded; narrow the query when truncated.",
   query_weather: "Read Home Simulator weather available at the replay clock: observations by default, or forecasts (which may describe future valid times). Oldest first; page with offset and next_offset. The first row is not necessarily latest, especially when has_more is true. Availability is not wall-clock freshness.",
   get_agenda: "Read the Home Simulator agenda available at the replay clock, including later appointments in the simulated day. Page with offset and next_offset. Dialogue cannot modify appointments.",

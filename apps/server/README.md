@@ -451,10 +451,25 @@ prove the home lacks such a device. An observed filter with an empty window,
 or incomplete feedback, stays `no_data`.
 
 When the Home Simulator rejects a `get_context` `entity_uri` as not present,
-the result stays `invalid_arguments` and gains `candidates` (`uri` and `label`,
-from the first unfiltered listing page, within a bounded size) with
-`candidates_truncated`, and the reason says to copy one `uri` exactly. If the
-listing cannot be read, the original refusal is returned unchanged.
+the result stays `invalid_arguments` and gains `candidates` (`uri`, `label` and
+type IRIs), and the reason says to copy one `uri` exactly. The candidates come
+from the unfiltered listing, paged with `limit: 50` and `next_offset` up to
+eight pages (400 entities); `listed_entities` counts the unique entities read.
+The whole feedback stays within 12,000 JSON characters. If every candidate
+fits, all are returned in listing order. Otherwise `candidates_truncated` is
+true and a deterministic, type-diverse subset is returned: type groups
+(including an untyped group, `type: null`) are visited rarest first with
+type-IRI tie-breaking, one candidate per group per round, with no hard-coded
+class names. `included_candidates` and `type_counts` (`listed`, `included`,
+`omitted` per type membership, so multi-typed entities count in each type)
+report the omissions. `listing_complete: false` separately marks an incomplete
+scan (page cap, an unusable `next_offset` or an unreadable later page), with
+`listing_incomplete_reason` and, where known, `listing_next_offset`; earlier
+candidates are kept and omitted entities are not reported as absent. Truncated
+or incomplete feedback includes a `continuation` to omit `entity_uri` and page
+the ordinary listing by `offset` and `next_offset`. If the first listing page
+cannot be read, the original refusal is returned unchanged; other refusals,
+entity reads and listings are unchanged.
 
 Calls use the ordinary four-second tool timeout and repeat-call budget. Tool
 parameters allow at most 50 rows, ontology queries at most 8,000 characters, and

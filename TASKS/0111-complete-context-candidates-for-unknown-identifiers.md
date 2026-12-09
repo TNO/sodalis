@@ -1,6 +1,6 @@
 # 0111 Page all context candidates for unknown entity URIs
 
-Status: ready-for-agent
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant
@@ -93,3 +93,21 @@ In the Pi-facing Home Simulator adapter
   The local replay confirms that the relevant entities are on later pages;
   no Home Simulator model evaluation or Azure call was made. Ontology
   vocabulary feedback remains out of scope.
+- 2026-12-09: Done. A "not present" `entity_uri` refusal now pages the
+  unfiltered listing (`limit: 50`, `next_offset` must equal offset plus page
+  length) up to eight pages. Candidates carry `uri`, `label` and bounded type
+  IRIs; when all do not fit, a round-robin over type groups (untyped included,
+  rarest first, type-IRI tie-break) fills the unchanged 12,000-character
+  budget, measured on the whole feedback JSON. `candidates_truncated`,
+  `included_candidates`, per-membership `type_counts` and a `continuation`
+  report omissions; `listing_complete: false` with
+  `listing_incomplete_reason` (and `listing_next_offset`) reports a page cap,
+  unusable offset or failed later page while keeping earlier candidates. A
+  failed first page keeps the original refusal. Local real-replay check
+  (fresh `avatar-support` session, loopback bridge, adapter called directly,
+  no model or cloud call): `entity_uri: "home"` listed 133 entities and
+  returned 33 type-diverse candidates, including `resource/sam` (Person,
+  AssistedResident) and `resource/walking-v1` (Household), in 11,964
+  characters. The context listing is static, so the check ran at the
+  session-start clock rather than the evening checkpoint. Tool description
+  and `apps/server/README.md` updated; bridge, MCP and ontology unchanged.
