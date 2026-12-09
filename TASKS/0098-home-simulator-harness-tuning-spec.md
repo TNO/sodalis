@@ -10,7 +10,8 @@ Tickets (revision 2026-12-09): [0104](0104-generate-home-simulator-dataset-on-st
 [0105](0105-compact-sensor-events-and-power-state.md),
 [0106](0106-change-only-and-summary-sensor-history.md),
 [0107](0107-checkpointed-eval-for-rewritten-scenario.md),
-[0108](0108-corrective-feedback-for-unknown-identifiers.md)
+[0108](0108-corrective-feedback-for-unknown-identifiers.md),
+[0109](0109-guide-whole-window-sensor-questions.md)
 
 ## Problem Statement
 
