@@ -8,9 +8,10 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((bridge) => bridge.close()));
   vi.restoreAllMocks();
 });
-async function setup() {
+async function setup(simulationClock?: string) {
   const endpoint = await fakeHomeSimulator();
   open.push(endpoint);
+  if (simulationClock) endpoint.replies.set("/clock", { body: { simulationTime: simulationClock } });
   const bridge = new HomeSimulatorBridge(endpoint.url);
   const simulationTime = await bridge.readClock();
   const budget = { onUnproductive: vi.fn() };
@@ -424,6 +425,138 @@ describe("Home Simulator assistant tools", () => {
     } });
     const context = await call(h.tools, "get_context", { offset: 10 });
     expect(context).toMatchObject({ has_more: true, truncated: true, next_offset: 10 + (context.entities as unknown[]).length });
+  });
+
+  describe("change-only and summary history", () => {
+    const prefix = "https://example.org/regiodeal/resource/walking-v1/";
+    const END_OF_DAY = "2025-02-15T22:59:59.500000+00:00";
+    /** Day-1 stove: 1500 W at these local periods, otherwise 0 W, every 5 minutes. */
+    const STOVE_ON = [["08:00", "08:45"], ["11:45", "12:05"], ["14:55", "15:10"], ["17:05", "17:20"], ["17:30", "18:35"]];
+    const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    const clock = (total: number) => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+    function stoveDay() {
+      return Array.from({ length: 288 }, (_, index) => {
+        const time = clock(index * 5);
+        const on = STOVE_ON.some(([from, to]) => minutes(time) >= minutes(from!) && minutes(time) < minutes(to!));
+        const timestamp = `2025-02-15T${time}:00+01:00`;
+        return {
+          event_id: `event-${index}`, run_id: "run-63277a1f9c35bd64", timestamp, received_at: timestamp,
+          sensor_uri: `${prefix}stove-power`, target_uri: `${prefix}stove`, property: "Power", event_type: "measurement",
+          value: on ? 1500 : 0, unit: "watt", series: "walking-apartment/stove-power/Power", synthetic: true,
+          sequence: 1_000 + index * 3,
+        };
+      });
+    }
+    /** Serves history pages as the simulator does: ascending sequence after the cursor, at most `limit`. */
+    function serveHistory(h: Awaited<ReturnType<typeof setup>>, events: Record<string, unknown>[]) {
+      h.replies.set("/tools/query_sensor_data", { body: null, respond: (request) => {
+        const after = Number(request.after_sequence ?? 0);
+        const rest = events.filter((event) => Number(event.sequence) > after);
+        const page = rest.slice(0, Number(request.limit));
+        return {
+          events: page, has_more: rest.length > page.length,
+          next_after_sequence: page.at(-1)?.sequence ?? after, through: SIMULATION_TIME, clock: "received_at",
+        };
+      } });
+    }
+    const history = (h: Awaited<ReturnType<typeof setup>>) => h.requests.filter(({ path }) => path === "/tools/query_sensor_data");
+
+    it("reduces a full day of 5-minute power readings to its on/off periods", async () => {
+      const h = await setup(END_OF_DAY);
+      serveHistory(h, stoveDay());
+      const result = await call(h.tools, "query_sensor_data", {
+        sensor_uri: `${prefix}stove-power`, property: "Power", changes: true,
+        start: "2025-02-15T00:00:00+01:00",
+      });
+      expect(result).toMatchObject({ status: "ok", selection: "changes_per_sensor_property", truncated: false, has_more: false });
+      expect(result.series).toEqual([{
+        sensor_uri: `${prefix}stove-power`, target_uri: `${prefix}stove`, property: "Power", unit: "watt", count: 288,
+        changes: [
+          ["00:00", 0, "off"], ["08:00", 1500, "on"], ["08:45", 0, "off"], ["11:45", 1500, "on"], ["12:05", 0, "off"],
+          ["14:55", 1500, "on"], ["15:10", 0, "off"], ["17:05", 1500, "on"], ["17:20", 0, "off"],
+          ["17:30", 1500, "on"], ["18:35", 0, "off"], ["23:55", 0, "off"],
+        ].map(([time, value, state]) => {
+          const index = minutes(String(time)) / 5;
+          return { timestamp: `2025-02-15T${time}:00+01:00`, value, state, sequence: 1_000 + index * 3 };
+        }),
+      }]);
+      expect(history(h).map(({ body }) => [body.after_sequence, body.limit])).toEqual([[0, 250], [1_000 + 249 * 3, 250]]);
+      expect(history(h)[0]!.body).toMatchObject({ sensor_uri: `${prefix}stove-power`, property: "Power", end: END_OF_DAY });
+      expect(history(h)[0]!.body).not.toHaveProperty("changes");
+    });
+
+    it("still shows the steady state of a window without changes", async () => {
+      const h = await setup(END_OF_DAY);
+      serveHistory(h, stoveDay().slice(0, 24));
+      const result = await call(h.tools, "query_sensor_data", { property: "Power", changes: true, start: "2025-02-15T00:00:00+01:00" });
+      expect(result).toMatchObject({ status: "ok", truncated: false });
+      expect(result.series).toEqual([expect.objectContaining({ count: 24, changes: [
+        { timestamp: "2025-02-15T00:00:00+01:00", value: 0, state: "off", sequence: 1_000 },
+        { timestamp: "2025-02-15T01:55:00+01:00", value: 0, state: "off", sequence: 1_069 },
+      ] })]);
+    });
+
+    it("keeps an empty window as no_data with source feedback", async () => {
+      const h = await setup();
+      serveHistory(h, []);
+      expect(await call(h.tools, "query_sensor_data", { sensor_uri: `${prefix}stove-power`, summary: true }))
+        .toMatchObject({ status: "no_data", series: [], source_feedback: { filter_observation: "not_observed" } });
+    });
+
+    it("fails explicitly instead of answering from a partial scan beyond eight pages", async () => {
+      const h = await setup(END_OF_DAY);
+      const events = Array.from({ length: 2_001 }, (_, index) => ({ ...stoveDay()[0]!, sequence: index + 1 }));
+      serveHistory(h, events);
+      expect(await call(h.tools, "query_sensor_data", { changes: true })).toEqual({
+        status: "incomplete",
+        reason: "The window holds more than 2000 readings; narrow it with sensor_uri, property or a shorter start/end window.",
+      });
+      expect(history(h)).toHaveLength(8);
+    });
+
+    it("summarizes temperature min/max with timestamps and counts boolean presence", async () => {
+      const h = await setup();
+      const temperature = [19.5, 18.25, 21, 18.25, 20].map((value, index) => ({
+        sensor_uri: `${prefix}temp-hum`, target_uri: `${prefix}bathroom`, property: "Temperature", unit: "celsius",
+        event_type: "measurement", value, timestamp: `2025-02-15T0${index + 4}:00:00+01:00`, sequence: 10 + index * 2,
+      }));
+      const presence = [false, true, false].map((value, index) => ({
+        sensor_uri: `${prefix}bathroom-presence`, target_uri: `${prefix}bathroom`, property: "Presence", unit: "boolean",
+        event_type: "state", value, timestamp: `2025-02-15T0${index + 4}:30:00+01:00`, sequence: 11 + index * 2,
+      }));
+      serveHistory(h, [...temperature, ...presence].sort((a, b) => a.sequence - b.sequence));
+      const result = await call(h.tools, "query_sensor_data", { summary: true, start: "2025-02-15T04:00:00+01:00" });
+      expect(result).toMatchObject({ status: "ok", selection: "summary_per_sensor_property", truncated: false, scanned: 8 });
+      expect(result.series).toEqual([
+        {
+          sensor_uri: `${prefix}temp-hum`, target_uri: `${prefix}bathroom`, property: "Temperature", unit: "celsius", count: 5,
+          first: { timestamp: "2025-02-15T04:00:00+01:00", value: 19.5, sequence: 10 },
+          last: { timestamp: "2025-02-15T08:00:00+01:00", value: 20, sequence: 18 },
+          min: { timestamp: "2025-02-15T05:00:00+01:00", value: 18.25, sequence: 12 },
+          max: { timestamp: "2025-02-15T06:00:00+01:00", value: 21, sequence: 14 },
+        },
+        {
+          sensor_uri: `${prefix}bathroom-presence`, target_uri: `${prefix}bathroom`, property: "Presence", unit: "boolean", count: 3,
+          first: { timestamp: "2025-02-15T04:30:00+01:00", value: false, sequence: 11 },
+          last: { timestamp: "2025-02-15T06:30:00+01:00", value: false, sequence: 15 },
+        },
+      ]);
+    });
+
+    it.each([
+      { changes: true, summary: true },
+      { changes: true, latest: true },
+      { summary: true, latest: true },
+      { changes: true, after_sequence: 3 },
+      { summary: true, after_sequence: 3 },
+    ])("refuses %j with a corrective reason and no bridge request", async (args) => {
+      const h = await setup();
+      expect(await call(h.tools, "query_sensor_data", args)).toEqual({
+        status: "invalid_arguments",
+        reason: "changes and summary scan a whole start/end window: use one of them, without latest or after_sequence. For current state use latest=true alone.",
+      });
+      expect(h.requests.map(({ path }) => path)).toEqual(["/clock"]);
+    });
   });
 
   it("reuses equivalent tool reads and charges the existing unproductive-call budget", async () => {

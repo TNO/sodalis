@@ -226,5 +226,5 @@ These are historical tasks, not ready-to-run backlog or completed features:
 - [x] [0103 Document the latest-reading index](0103-document-latest-reading-index.md) *(needs 0101, 0102)*
 - [x] [0104 Generate the Home Simulator dataset on every start](0104-generate-home-simulator-dataset-on-start.md) *(spec 0098 revision)*
 - [x] [0105 Compact sensor events and derive power state](0105-compact-sensor-events-and-power-state.md) *(spec 0098 revision)*
-- [ ] [0106 Add change-only and summary sensor history](0106-change-only-and-summary-sensor-history.md) *(needs 0105)*
+- [x] [0106 Add change-only and summary sensor history](0106-change-only-and-summary-sensor-history.md) *(needs 0105)*
 - [ ] [0107 Checkpointed benchmark for the rewritten scenario](0107-checkpointed-eval-for-rewritten-scenario.md) *(needs 0104, 0105, 0106)*
