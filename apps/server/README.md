@@ -376,7 +376,19 @@ clock (the replay advanced during the conversation) or is truncated without a
 match. While the bridge is still indexing, the result is `incomplete` with
 `retryable: true`; such results are not cached, so an identical retry reaches
 the bridge again within the per-workflow call budget. Without `latest`,
-history events and pagination are unchanged.
+history pagination is unchanged.
+
+History and latest results return the same compact sensor events: only
+`sensor_uri`, `target_uri`, `property`, `timestamp`, `value`, `unit`,
+`event_type` and `sequence`, named as in the simulator so they can be copied
+into follow-up calls (`sequence` as `after_sequence`). Delivery fields such as
+`event_id`, `run_id`, `received_at`, `series` and `synthetic` are dropped, so
+one bounded result holds about 45 events (a two-hour window of one 5-minute
+sensor fits whole). A `Power` reading in `watt` also gets `state`, Sodalis's
+generic interpretation of the raw `value` (which is kept): `off` at 0 W,
+`standby` above 0 and under 5 W, `on` at 5 W or more. Other readings get no
+`state`. The bridge, its latest-reading index and the Home Simulator MCP are
+unchanged.
 
 Tool descriptions direct the model to discover unknown identifiers from
 unfiltered sensor events and copy exact `sensor_uri` and `property` values.

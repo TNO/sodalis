@@ -1,6 +1,6 @@
 # 0105 Compact sensor events and derive power state
 
-Status: todo
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant
@@ -35,3 +35,12 @@ Simulator MCP stay unchanged.
 - `pnpm test`, `pnpm typecheck`, `pnpm build` pass.
 
 ## Agent Notes
+
+- 2026-12-09: The sensor adapter projects history and `latest: true` events to
+  `sensor_uri`, `target_uri`, `property`, `timestamp`, `value`, `unit`,
+  `event_type` and `sequence` (simulator names, so they stay copyable), and adds
+  `state` after `unit` for watt `Power` readings (negative or non-numeric
+  values get none). A compact realistic event is about 295 JSON characters, so
+  about 45 fit the 14,000-character budget: one sensor's two-hour window (25)
+  fits, but two power plugs over two hours (50) still truncate. Bounds tests
+  now put oversized content in `value`, since unknown fields are dropped.
