@@ -407,7 +407,7 @@ ordinary tool timeout. A larger window or an unusable continuation is
 `incomplete` with a reason to narrow `sensor_uri`, `property` or the window,
 never a partial answer. Only whole series that fit the result bound are listed,
 with `truncated: true` if any is omitted. An empty window is `no_data` (with
-source feedback when filtered). `limit` is ignored; combining the two modes,
+source feedback when filtered), unless the filter was never observed (below). `limit` is ignored; combining the two modes,
 or either with `latest` or `after_sequence`, is `invalid_arguments` with a
 corrective reason.
 
@@ -430,6 +430,20 @@ conversation clock never leak. The source list has at most eight entries,
 related sources first, and `complete: false` indicates a partial list. It
 covers only observations visible at the replay clock, not the home sensor
 inventory.
+
+When that feedback is `complete` and `not_observed`, the requested
+`sensor_uri` or `property` is treated as a guessed identifier rather than
+empty data: history, `latest`, `changes` and `summary` lookups return
+`invalid_arguments` with the bounded `source_feedback` and a reason to copy
+`sensor_uri` and `property` exactly from its sources, noting that this does not
+prove the home lacks such a device. An observed filter with an empty window,
+or incomplete feedback, stays `no_data`.
+
+When the Home Simulator rejects a `get_context` `entity_uri` as not present,
+the result stays `invalid_arguments` and gains `candidates` (`uri` and `label`,
+from the first unfiltered listing page, within a bounded size) with
+`candidates_truncated`, and the reason says to copy one `uri` exactly. If the
+listing cannot be read, the original refusal is returned unchanged.
 
 Calls use the ordinary four-second tool timeout and repeat-call budget. Tool
 parameters allow at most 50 rows, ontology queries at most 8,000 characters, and

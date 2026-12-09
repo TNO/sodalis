@@ -1,6 +1,6 @@
 # 0108 Turn unknown identifiers into corrective feedback
 
-Status: todo
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant
@@ -46,3 +46,13 @@ unchanged.
 - `pnpm test`, `pnpm typecheck`, `pnpm build` pass.
 
 ## Agent Notes
+
+- 2026-12-09: Done. A filtered sensor lookup (history, `latest`, `changes`,
+  `summary`) whose complete source feedback is `not_observed` now returns
+  `invalid_arguments` with a copy-exactly reason and the bounded
+  `source_feedback`; observed-but-empty windows and incomplete feedback stay
+  `no_data`. A `get_context` "not present" refusal gains `candidates`
+  (`uri`, `label`) and `candidates_truncated` from the first unfiltered
+  listing page; a failed listing keeps the original refusal. Bridge, index
+  and MCP unchanged; tool descriptions and `apps/server/README.md` updated.
+  No cloud calls; the effect on the benchmark awaits a consented Azure run.
