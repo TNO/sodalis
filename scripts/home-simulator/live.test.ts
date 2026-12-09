@@ -7,7 +7,7 @@ import { startHomeSimulatorBridge } from "./bridge.js";
 import { createReplaySession } from "./session.js";
 
 // Opt-in against a real checkout; never set in CI. Needs no cloud credentials.
-// It reuses or generates the scenario's dataset in the checkout's own git-ignored output/ directory.
+// It generates the scenario's dataset (about 20 s) in the checkout's own git-ignored output/ directory.
 const root = process.env.HOME_SIMULATOR_ROOT?.trim();
 
 describe.skipIf(!root)("Home Simulator through a real checkout (HOME_SIMULATOR_ROOT)", () => {
