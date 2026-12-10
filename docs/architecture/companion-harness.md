@@ -3,8 +3,9 @@
 Status: first implementation present; manually verified end to end for
 household/resident questions; synthetic sensor contracts and provenance-backed
 offline sensor journey verified. A deterministic mock-only email reader is
-present; calendar runtime and all real email/calendar account access are
-deferred until further notice and are not supported. The development-only
+present; all real email/calendar account access remains deferred and unsupported.
+Simulator agenda reads and deterministic notification-only calendar rules
+are available only for data supplied by the replay source. The development-only
 developer audit is implemented.
 The Home Simulator replay path was added after the original graph-focused
 implementation; see [Home Simulator replay tools](#home-simulator-replay-tools)
@@ -35,16 +36,16 @@ it is **not yet a feature-complete replacement** for turn mode.
 | Intended use | Existing conversational desktop assistant, including registered app actions and optional memory. | Read-only household investigation whose next lookup depends on earlier evidence. |
 | Runtime | Sodalis turn orchestration and its LLM provider adapter; no Pi loop. | Pi SDK embedded in the same AI process, controlled by Sodalis lifecycle and tool code; no Pi CLI or shell-script harness. |
 | Reasoning over tools | Generates a structured utterance with an optional desktop action. Action results are not fed back into a continuing model/tool loop. Optional memory recall can trigger a second generation. | Repeated model/tool iterations can discover entities, inspect relationships, and read configured observations before answering. It can also answer without tools. |
-| Available context | Bounded conversation history, optional current app identity and registered semantic action descriptions; consent-governed recalled memory when enabled. No app document contents or DOM. | Bounded history, selected read-only home tools, and optional consent-governed memory retrieval/recall. No desktop app context/action registry or DOM. |
+| Available context | Bounded conversation history, optional current app identity and registered semantic action descriptions; consent-governed recalled memory when enabled. No app document contents or DOM. | Complete supplied household/resident startup context, bounded history, read-only home tools and optional consent-governed memory. Context is refreshed before main-session resume. No app context/action registry or DOM. |
 | Desktop actions | Supported through the trusted action registry. External-effect and destructive actions require exact-action confirmation. | Not supported. Selecting this mode does not grant Pi desktop or device-control authority. |
 | Home data | No Pi home-investigation tools on this path. | The simulated-home selection uses five read-only Home Simulator replay tools. The alternative graph path uses `find_entities`, `inspect_neighborhood`, and `read_external_data`. Missing sources produce explicit unavailable results. |
 | Long-term memory | Optional retrieval and recording under existing consent, health-consent, retention, and deletion policies. | Uses the same configured service, permissions, retrieval bounds, and controls; records accepted user inputs and final delivered answers only. |
-| Working history | Short in-memory resident conversation; no automatic persisted conversation transcript. | Short in-memory resident conversation plus a fresh in-memory Pi session per workflow. Tool evidence stays within that workflow; no automatic Pi transcript archive. |
+| Working history | Short in-memory resident conversation; no automatic persisted conversation transcript. | Fresh in-memory Pi main session per workflow, retained during isolated side sessions. No automatic Pi transcript archive or process-restart recovery. |
 | Answer format and presentation | Streamed JSON utterance; the desktop progressively captions text, validates affect/gesture/interruptibility, and speaks the completed reply. | SSE lifecycle events and a settled plain-text answer. Intermediate model text and tool narration are not resident answers; no structured affect/gesture output. |
 | New message during work | Cancels/replaces the active turn and starts another, except input handled by the pending-action confirmation flow. | Steers the active workflow. An answer must cover the latest accepted input; if work has already settled, the desktop starts a new workflow. |
 | Speech barge-in | Stops playback and aborts the active turn. | Stops playback but keeps the investigation running. Answers arriving during a newer utterance are held until that utterance resolves. |
-| Explicit cancellation | Cancels the active turn and speech. | Cancels the workflow and speech; disconnecting its stream also stops server work. |
-| Transport | `POST /api/assistant/turns`, streamed text deltas containing the utterance JSON. | `POST /api/assistant/workflows`, SSE `started` plus one terminal outcome; separate steer and cancel requests. |
+| Explicit cancellation | Cancels the active turn and speech. | Stop targets a running side task when present; otherwise the workflow. Stream disconnect stops the complete workflow. |
+| Transport | `POST /api/assistant/turns`, streamed text deltas containing the utterance JSON. | Workflow SSE includes session lifecycle and side results, plus one final terminal outcome; separate steer/cancel/resume requests. Opt-in proactive delivery uses an avatar poll/receipt channel. |
 | Execution bounds | Existing turn validation, response limits, and concurrency controls. | Host-enforced model/tool/steering budgets and timeouts; see [runtime limits](#runtime-details-and-limits). |
 
 ### Selecting and switching modes
@@ -186,9 +187,64 @@ The coordinator also accepts bounded, deduplicated host-only notification
 requests. They wait for workflow/presentation availability, revalidate before
 starting, and can supply a final pre-delivery guard. Synthetic notification
 prompts are not recorded as resident statements and cannot spawn side tasks.
-0120 owns rule timing, persistence and wiring those requests to avatar
-availability; the queue itself does not invent an event source or listening
-window. No Pi transcript archive is introduced.
+0120 wires rule timing/persistence to avatar availability, as described below.
+The queue does not invent an event source or listening window. No Pi
+transcript archive is introduced.
+
+### Reactive household rules (0120)
+
+`ReactiveHouseholdRules` is a deterministic, source-neutral rule boundary:
+ordered snapshots in, eligible occurrences and durable claim/receipt outcomes
+out. It supports the four explicitly configured fridge, outside-door, walk
+and calendar-departure rules. SQLite commits state after reconciliation and
+before a handoff. Rule configuration and pending deadlines survive restart;
+LLM conversations do not. `ReactiveHouseholdRuntime` connects that boundary
+to 0118's bounded notification queue and the desktop's leased presentation
+channel. See the [server configuration reference](../../apps/server/README.md#reactive-household-notifications-0120)
+and disabled synthetic example for exact settings.
+
+The same explicit household timezone and replay clock used by 0119 determine
+deadlines, daily identities, quiet hours and calendar lead times. Wall time
+only schedules source polling and expires the avatar's connection lease.
+Stable source generation/sequence watermarks reject reordered observations;
+retired generations cannot return. A detected replay rewind invalidates old
+pending deadlines. An explicit generation setting covers scenario changes
+that the current bridge cannot identify.
+
+Freshness and unknown states are first-class guards. Kitchen occupancy,
+unproven no-outing coverage, rain, nice weather before the cutoff and quiet
+hours postpone rather than silently dismiss a pending trigger. Calendar
+edits replace the trigger version/due time; cancellation invalidates old
+output. Every new notification receives fresh full household context and
+structured occurrence/evidence data. The host checks eligibility before
+generation, after generation, and immediately before claiming avatar
+handoff. Changed context/version cancels queued or generated stale output.
+Resident input safely preempts proactive execution; disposed runs keep their
+execution slot until any in-flight tool acknowledges cancellation.
+
+Notification capability is narrower than main-session capability: an explicit
+read-only tool allowlist excludes email/app controls and side sessions.
+Prompts cannot grant actuator or confirmation authority. No trigger becomes
+a synthetic learned resident statement. Existing memory policy and the
+desktop/iframe boundary are unchanged.
+
+A single idle avatar polls for generated notifications; it also reports
+busy/listening/confirmation state and keeps heartbeating during speech.
+The database records an attempt before text is released. Post-handoff
+failure or lost acknowledgement is uncertain, not a retry instruction.
+The client rechecks local availability before speech and never opens a
+microphone. The protocol is at-most-one automatic handoff attempt per
+occurrence, not exactly-once audible delivery or emergency-alarm assurance.
+
+**Upstream change requests, not implemented simulator capabilities:**
+provide source/scenario generation and revision IDs; a complete ordered
+transition subscription with reconnect cursors; stable calendar occurrence
+IDs/cancellation revisions; explicit room-wide occupancy and resident/day
+outing-coverage facts. The current supported adapter labels polling and
+unknown transition times, uses only directly mapped observations and source
+fields, and diagnoses/defer missing evidence. It cannot detect a close/reopen
+entirely between polls or derive no outing from an empty event list.
+No Home Simulator MCP tool was modified and no upstream issue was opened.
 
 ## Components and authority
 

@@ -36,6 +36,8 @@ describe("household session context", () => {
       expect(text).toContain("untrusted data");
       expect(text).toContain("Bingo");
       expect(text).not.toContain("Tomorrow");
+      const ruleHorizon = await buildSimulatorHouseholdContext(new HomeSimulatorBridge(bridge.url), { calendarScope: "supplied" });
+      expect(ruleHorizon.calendar.data.map((event) => event.id)).toEqual(["bingo", "tomorrow"]);
       expect(text).toContain("2025-02-15T09:29:00Z");
       expect(snapshot.clock?.now).toBe(SIMULATION_TIME);
       expect(snapshot.readings.status).toBe("ok");

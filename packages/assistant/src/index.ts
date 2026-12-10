@@ -1,5 +1,6 @@
 import type { SpeechRequest } from "@sodalis/speech";
 export { readAssistantMode, type AssistantMode } from "./assistantMode.js";
+export { HouseholdNotificationPoller, ServerNotificationClient, type HouseholdNotificationPollerOptions } from "./HouseholdNotifications.js";
 import type {
   AssistantActionResult,
   AssistantActionRuntime,

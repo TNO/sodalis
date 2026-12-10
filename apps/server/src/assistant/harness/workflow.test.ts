@@ -188,6 +188,29 @@ async function harness(options: {
 }
 
 describe("Pi memory at the workflow boundary", () => {
+  it("does not learn a synthetic rule warning as a resident fact", async () => {
+    const memory = await Memory.open({ path: ":memory:", embedder: new MockEmbedder() });
+    memory.store.recordConsent("memory", true, "test");
+    const extractor = new ScriptedExtractor(() => [fact("A warning is not a resident fact.")]);
+    const service = new MemoryService({
+      memory, gate: new ScriptedGate(() => ({ worthy: 1 })), extractor,
+      reconciler: new ScriptedReconciler(() => ({ action: "ADD" })),
+    });
+    const h = await harness({ memory: service, responses: [fauxAssistantMessage(fauxText("Consider a walk."))] });
+    try {
+      const queued = h.workflows.enqueueNotification({
+        sessionId: "notification", workflowId: "walk", inputId: "trigger",
+        messages: [{ role: "user", content: "The resident has not left today." }],
+      }, async () => true, { onEvent: () => {} });
+      if (queued.status !== "queued") throw new Error("Not queued");
+      await queued.done;
+      await service.drain();
+      expect(memory.store.listTurns().map(({ role }) => role)).toEqual(["assistant"]);
+      expect(memory.store.listItems()).toEqual([]);
+      expect(extractor.requests).toEqual([]);
+    } finally { await service.stop(); memory.close(); }
+  });
+
   it("recalls dated permitted excerpts without leaking another host-bound resident or health data", async () => {
     const make = async () => {
       const memory = await Memory.open({ path: ":memory:", embedder: new MockEmbedder() });
@@ -320,6 +343,37 @@ describe("foreground and side sessions", () => {
 });
 
 describe("queued notification sessions", () => {
+  it("yields a proactive run to resident input only after its tool has acknowledged cancellation", async () => {
+    const lookup = deferred();
+    const began = deferred();
+    const h = await harness({
+      graph: fakeGraph({ findEntities: async () => {
+        began.resolve();
+        await lookup.promise;
+        return { status: "not_found" };
+      } }),
+      responses: [
+        fauxAssistantMessage(fauxToolCall("find_entities", { query: "fridge" })),
+        fauxAssistantMessage(fauxText("Resident answer.")),
+      ],
+    });
+    h.workflows.enqueueNotification({
+      sessionId: "notification", workflowId: "proactive", inputId: "trigger",
+      messages: [{ role: "user", content: "Explain the fridge reminder." }],
+    }, async () => true, { onEvent: () => {} });
+    await began.promise;
+    const resident = h.workflows.startResident({
+      sessionId: "resident", workflowId: "foreground", inputId: "request",
+      messages: [{ role: "user", content: "Help with mail." }],
+    }, { onEvent: () => {} });
+    await Promise.resolve();
+    expect(h.sessions).toHaveLength(1);
+    lookup.resolve();
+    const started = await resident;
+    if (started.status !== "started") throw new Error("Resident not started");
+    expect(await started.done).toMatchObject({ type: "answer", text: "Resident answer." });
+  });
+
   it("rejects duplicate handoffs and retains the main session when the side produces no answer", async () => {
     const h = await harness({ responses: [
       fauxAssistantMessage([

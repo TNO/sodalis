@@ -35,6 +35,16 @@ existing turn path rather than forcing steering and cancellation into its
 one-generation text stream. Keep Pi-specific mechanics internal to the server
 harness; do not introduce a generic workflow framework or plugin registry.
 
+Follow-up implementation (tasks 0118-0120, 2026-12-10) retains a paused main
+session in process while an isolated bounded side session runs, then refreshes
+household context before resuming it. This does not add process-restart
+conversation recovery. A separate local deterministic rule engine persists
+configuration, deadlines, occurrence evidence and handoff attempts, not model
+transcripts. Proactive sessions are notification-only and share one leased
+avatar channel; an uncertain claimed delivery is never automatically replayed.
+These narrowly scoped lifecycle records are distinct from the optional
+developer audit and from long-term memory.
+
 The approved development-diagnosis target is an explicitly opt-in,
 development-only text audit written locally under the git-ignored
 repository-root `logs/` directory; it is implemented as described in the

@@ -233,6 +233,7 @@ class WorkflowRun {
   private sideSessionId: string | undefined;
   private sideActive = false;
   private cancellingSide = false;
+  private yielding = false;
   private waitingForResume = false;
   private transitioning = false;
   private readonly resumeInputs: string[] = [];
@@ -285,6 +286,15 @@ class WorkflowRun {
 
   get running(): boolean {
     return this.state === "running";
+  }
+
+  get notificationOnly(): boolean { return this.input.notificationOnly === true; }
+
+  async yieldToResident(): Promise<void> {
+    if (!this.running || !this.notificationOnly) return;
+    this.yielding = true;
+    await this.session?.abort();
+    this.cancel();
   }
 
   async start(createSession: CompanionWorkflowsOptions["createSession"]): Promise<void> {
@@ -488,7 +498,7 @@ class WorkflowRun {
   private handle(event: AgentSessionEvent): void {
     if (this.state !== "running") return;
     this.auditSessionEvent(event);
-    if (this.cancellingSide) return;
+    if (this.cancellingSide || this.yielding) return;
     switch (event.type) {
       case "message_end": {
         const message = event.message;
@@ -655,7 +665,7 @@ class WorkflowRun {
 
   private submit(text: string): void {
     this.session!.prompt(text, { expandPromptTemplates: false }).catch((error: unknown) => {
-      if (this.state !== "running") return;
+      if (this.state !== "running" || this.yielding) return;
       console.error(`Companion workflow "${this.workflowId}" failed:`, error);
       this.finishFailed(this.limitCode ?? "model_error");
     });
@@ -727,21 +737,18 @@ class WorkflowRun {
   private release(): void {
     clearTimeout(this.timer);
     this.unsubscribe?.();
-    const session = this.session;
-    const main = this.mainSession;
+    const sessions = new Set([this.session, this.mainSession].filter((session): session is AgentSession => Boolean(session)));
     this.mainSession = undefined;
-    if (main && main !== session) {
-      void main.abort().catch((error: unknown) => console.error("Aborting suspended session failed:", error)).finally(() => main.dispose());
-    }
-    if (session) {
-      void session
-        .abort()
-        .catch((error: unknown) => {
+    const stopping: Promise<void>[] = [];
+    for (const session of sessions) {
+      if (session.isStreaming) {
+        stopping.push(session.abort().catch((error: unknown) => {
           console.error(`Aborting workflow "${this.workflowId}" failed:`, error);
-        })
-        .finally(() => session.dispose());
+        }).finally(() => session.dispose()));
+      } else session.dispose();
     }
-    this.onFinished();
+    if (stopping.length) void Promise.all(stopping).then(() => this.onFinished());
+    else this.onFinished();
     this.memory?.flush();
   }
 
@@ -847,6 +854,7 @@ export class CompanionWorkflows {
   private readonly maxConcurrentWorkflows: number;
   private presentationBlocked = false;
   private pumpingNotifications = false;
+  private foregroundRequests = 0;
   private readonly notifications = new Map<string, {
     input: WorkflowStartInput;
     valid: () => Promise<boolean>;
@@ -857,6 +865,15 @@ export class CompanionWorkflows {
   constructor(private readonly options: CompanionWorkflowsOptions) {
     this.limits = { ...WORKFLOW_LIMITS, ...options.limits };
     this.maxConcurrentWorkflows = options.maxConcurrentWorkflows ?? 4;
+  }
+
+  async startResident(input: WorkflowStartInput, options: WorkflowStartOptions): Promise<WorkflowStartResult> {
+    this.foregroundRequests += 1;
+    this.setPresentationBlocked(true);
+    try {
+      await Promise.all([...this.runs.values()].filter((run) => run.notificationOnly).map((run) => run.yieldToResident()));
+      return this.start({ ...input, notificationOnly: false }, options);
+    } finally { this.foregroundRequests -= 1; }
   }
 
   start(input: WorkflowStartInput, options: WorkflowStartOptions): WorkflowStartResult {
@@ -921,7 +938,7 @@ export class CompanionWorkflows {
   }
 
   private async pumpNotifications(): Promise<void> {
-    if (this.pumpingNotifications || this.presentationBlocked || this.runs.size > 0) return;
+    if (this.pumpingNotifications || this.presentationBlocked || this.foregroundRequests > 0 || this.runs.size > 0) return;
     const next = this.notifications.values().next().value;
     if (!next) return;
     this.pumpingNotifications = true;
@@ -933,7 +950,7 @@ export class CompanionWorkflows {
         next.resolve({ type: "cancelled", workflowId: next.input.workflowId, sequence: 0 });
         return;
       }
-      if (this.presentationBlocked || this.runs.size > 0) return;
+      if (this.presentationBlocked || this.foregroundRequests > 0 || this.runs.size > 0) return;
       this.notifications.delete(next.input.workflowId);
       const result = this.start(next.input, next.options);
       if (result.status === "started") void result.done.then(next.resolve);
@@ -947,7 +964,7 @@ export class CompanionWorkflows {
       next.resolve({ type: "failed", workflowId: next.input.workflowId, sequence: 0, code: "internal", residentMessage: RESIDENT_MESSAGES.internal });
     } finally {
       this.pumpingNotifications = false;
-      if (this.notifications.size > 0 && !this.presentationBlocked && this.runs.size === 0) void this.pumpNotifications();
+      if (this.notifications.size > 0 && !this.presentationBlocked && this.foregroundRequests === 0 && this.runs.size === 0) void this.pumpNotifications();
     }
   }
 

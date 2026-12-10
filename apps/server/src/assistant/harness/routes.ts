@@ -14,7 +14,7 @@ function errorResponse(context: Context, message: string, status: ErrorStatus) {
 }
 
 /** The parsed JSON object body, or an error response. */
-async function readJsonObject(context: Context): Promise<Record<string, unknown> | Response> {
+export async function readJsonObject(context: Context): Promise<Record<string, unknown> | Response> {
   if ((context.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase() !== "application/json") {
     return errorResponse(context, "Request content type must be application/json.", 415);
   }
@@ -76,7 +76,7 @@ export function registerWorkflowRoutes(
         requestSignal.removeEventListener("abort", onRequestAbort);
       }
     };
-    const result = workflows.start(
+    const result = await workflows.startResident(
       {
         sessionId,
         workflowId,

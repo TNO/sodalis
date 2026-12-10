@@ -234,6 +234,95 @@ actions. The configured avatar has one executing workflow; original model/
 tool/steering/timeout budgets apply across all handoffs. Broader action
 support remains in 0077.
 
+### Reactive household notifications (0120)
+
+The native AI server can opt into deterministic local rules. Set
+`COMPANION_RULES_FILE=/absolute/path/to/household-rules.json` and
+`COMPANION_RULES_DB=/absolute/path/to/private/rules.sqlite`, alongside
+`COMPANION_HARNESS=pi` and `HOME_SIMULATOR_BRIDGE_URL`. The normal desktop
+workflow discovers this through `/api/assistant/notifications/poll`.
+No model runs while the avatar is disconnected or reports busy. There is no
+new microphone activation, appliance control or confirmation authority.
+Existing provider selections apply: enabling rules permits eligible reminders
+to invoke that configured model and speech provider. Use local/mock providers
+for development; do not run a cloud selection without the required consent.
+Compose currently does **not** provision the rules file/database mount; these
+instructions describe native startup, not a delivered Compose deployment.
+
+Copy [`examples/household-rules.json`](examples/household-rules.json) outside
+the public repository. All example rules are disabled, and every sensor and
+resident ID is deliberately synthetic. Replace IDs, property/value mappings,
+weather fields and calendar field names with supported source facts before
+enabling a rule. No IDs or household policy are guessed. Invalid JSON, duplicate
+IDs, overlapping predicates, unknown facts or mismatched timezones fail startup.
+`HOUSEHOLD_TIME_ZONE` defaults to `Europe/Amsterdam` and must match the JSON.
+Change `generation` when replacing a replay/scenario without rewinding time;
+the current bridge exposes no scenario identity to detect that automatically.
+
+| Setting/rule | Example and exact meaning |
+| --- | --- |
+| `pollMs` | 5000; wall-time source reconciliation cadence, **not** a rule deadline. All rule arithmetic uses the supplied household/replay clock. |
+| `freshnessMs`, `recheckMs` | 120000 and 30000; observations older than the former or from the future are unknown; occupied, stale, weather-exempt and quiet-hour triggers postpone by the latter. |
+| `quietHours` | `{"start":"22:00","end":"07:00"}`, or `null`; evaluated in household local time, including DST. |
+| Fact mapping | Exact sensor URI/property or weather row field; explicit `trueWhen` and `falseWhen` equals/range predicates. Unmatched/conflicting values are unknown, not false. Observation timestamps are required. |
+| Fridge | 60000 ms from the first observed opening, with fresh room-wide occupancy proving nobody is in the kitchen. A single resident's absence is not room-wide emptiness. |
+| Outside door | 300000 ms, except nice weather before local 22:00. The exception is reevaluated; it never permanently dismisses an opening. |
+| Walk | Local 16:00 for the configured resident. Requires a fresh explicit no-outing fact whose `coverage_date` equals today's household date and a fresh dry-weather fact. Missing events alone never establish no outing. |
+| Calendar | Case-insensitive configured title match; due at start minus configured 20-minute travel and 10-minute preparation. Explicit-offset starts and stable **occurrence** IDs are required. Optional `residentField` restricts the match; otherwise the local rule declares its intended resident. |
+
+Rules read the entire agenda horizon supplied by the source so a departure
+may fall before midnight for an event starting tomorrow; ordinary 0119
+startup context still contains today's calendar.
+
+These are example values, not universal policy. There is no rule editor,
+executable rule language, automatic rule creation, route planning, inferred
+weather forecast, room audio routing or speaker recognition. The entire
+available 0119 household snapshot accompanies a new reminder session; memory
+consent/health filters are unchanged. Synthetic trigger prompts are not
+learned as resident statements.
+
+Only the existing read-only simulator tools and permitted memory recall are
+available to notification sessions; email, desktop actions and side spawning
+are excluded by the host. A resident request takes priority: the coordinator
+waits for the proactive run's tool to stop before starting foreground work.
+Avatar polls report speech, listening/transcription, workflow and confirmation
+busy state. A single 15-second wall-time lease handles channel liveness; it is
+not a simulated rule timer. Client checks busy state again after handoff.
+Speech does not open a listening window.
+
+Conditions are checked before model creation and again before releasing its
+answer. A generated answer waits for an idle owning avatar and a final fresh
+check before the database records a handoff claim. The claim is committed
+**before** returning text; the desktop later acknowledges completion or
+interruption. There is at most one automatic handoff attempt per occurrence,
+with no repeat policy in this version. Lost receipts and crashes after claim
+are uncertain and are not replayed. This does **not** guarantee exactly-once
+audibility or atomicity between a physical state change and audio playback.
+
+SQLite stores configuration, source watermarks/generations, deadlines,
+occurrence state, bounded deferral history and delivery attempts, not Pi
+transcripts or full resident profiles. A unique durable claim also prevents
+a replacement host from handing off an already claimed occurrence.
+Run one authoritative AI server per household; this is not a distributed
+voice-arbitration service. The database is owner-readable/writable;
+keep its directory private and outside version control. Restart reconstructs
+pending timers, then requires current evidence. It never restores an LLM run.
+Structured `Household rule(s)` diagnostics identify missing/stale sources,
+deferrals, closure, generation reset and delivery uncertainty. Closing a door
+invalidates pending/queued output at the next observation; reopening starts a
+new observed delay.
+
+This adapter polls the supported immutable replay interfaces. It cannot
+observe changes between polls or prove an exact physical opening time;
+timestamps in trigger evidence say **first observed open**, not exact
+transition. Reconnects recheck current conditions; duplicate/out-of-order
+snapshots and retired generations cannot resurrect cancelled work. Complete
+daily outing coverage, room-wide presence, stable calendar occurrence IDs,
+source revisions/reset identities and push events may be missing upstream;
+the system diagnoses/defer those cases rather than fabricating them. See the
+[architecture notes](../../docs/architecture/companion-harness.md#reactive-household-rules-0120).
+This is convenience support, not an emergency or safety-critical alarm.
+
 With the Home Simulator configured, startup context includes full available
 synthetic resident/entity properties, room/sensor IDs, current observed
 readings, the replay clock, today's agenda and weather. Missing/partial sources

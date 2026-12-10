@@ -8,6 +8,8 @@ import type {
 } from "@sodalis/assistant";
 import { formatRecallResult, isRecallReply, mayBeRecallReply, parseRecallCall, type MemoryService } from "@sodalis/memory";
 import { registerWorkflowRoutes } from "./harness/routes.js";
+import { registerNotificationRoutes } from "./harness/notificationRoutes.js";
+import type { ReactiveHouseholdRuntime } from "./harness/reactiveRuntime.js";
 import type { CompanionWorkflows } from "./harness/workflow.js";
 import { registerMemoryRoutes } from "./memoryRoutes.js";
 import { BodyLimitError, ID_PATTERN, isRecord, readBoundedBody, readMessages } from "./requestBody.js";
@@ -25,6 +27,7 @@ interface AssistantAppOptions {
   readonly observationSources?: readonly string[];
   /** Pi companion workflows; omit to leave the workflow routes off. */
   readonly workflows?: CompanionWorkflows;
+  readonly notifications?: ReactiveHouseholdRuntime;
 }
 
 const MAX_AVAILABLE_ACTIONS = 32;
@@ -260,6 +263,7 @@ export function createAssistantApp(options: AssistantAppOptions = {}) {
 
   if (options.workflows) {
     registerWorkflowRoutes(app, options.workflows);
+    registerNotificationRoutes(app, options.notifications);
   }
 
   if (options.memory) {

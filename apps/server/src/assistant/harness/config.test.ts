@@ -110,6 +110,18 @@ describe("configured tools in companion workflows", () => {
         "list_messages", "get_message_content", "count_unread",
       ]);
       workflows!.cancel("w");
+      workflows!.enqueueNotification({
+        sessionId: "notification", workflowId: "warning", inputId: "trigger",
+        messages: [{ role: "user", content: "Explain the fridge reminder." }],
+      }, async () => true, { onEvent: vi.fn() });
+      await vi.waitFor(() => expect(createSession).toHaveBeenCalledTimes(2));
+      const notification = createSession.mock.calls[1]![0] as CompanionSessionOptions;
+      expect(notification.tools.map(({ name }) => name)).toEqual([
+        "query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda",
+      ]);
+      expect(notification.requestSideSession).toBeUndefined();
+      expect(notification.appendSystemPrompt?.join("\n")).toContain("Notification-only authority");
+      workflows!.cancel("warning");
     } finally { await bridge.close(); }
   });
 

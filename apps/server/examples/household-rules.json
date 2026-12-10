@@ -1,0 +1,60 @@
+{
+  "householdId": "synthetic",
+  "sourceId": "home-simulator-replay",
+  "generation": "example-1",
+  "timeZone": "Europe/Amsterdam",
+  "pollMs": 5000,
+  "freshnessMs": 120000,
+  "recheckMs": 30000,
+  "quietHours": { "start": "22:00", "end": "07:00" },
+  "facts": [
+    {
+      "id": "fridgeOpen", "source": "reading", "sensor": "urn:synthetic:sensor:fridge-door", "property": "DoorState",
+      "field": "value", "observedAtField": "timestamp",
+      "trueWhen": { "kind": "equals", "values": ["open"] }, "falseWhen": { "kind": "equals", "values": ["closed"] }
+    },
+    {
+      "id": "kitchenOccupied", "source": "reading", "sensor": "urn:synthetic:sensor:kitchen-presence", "property": "Presence",
+      "field": "value", "observedAtField": "timestamp",
+      "trueWhen": { "kind": "equals", "values": [true] }, "falseWhen": { "kind": "equals", "values": [false] }
+    },
+    {
+      "id": "outsideOpen", "source": "reading", "sensor": "urn:synthetic:sensor:outside-door", "property": "DoorState",
+      "field": "value", "observedAtField": "timestamp",
+      "trueWhen": { "kind": "equals", "values": ["open"] }, "falseWhen": { "kind": "equals", "values": ["closed"] }
+    },
+    {
+      "id": "niceWeather", "source": "weather", "field": "condition", "observedAtField": "timestamp",
+      "trueWhen": { "kind": "equals", "values": ["sunny", "clear"] },
+      "falseWhen": { "kind": "equals", "values": ["rain", "snow", "cloudy", "windy"] }
+    },
+    {
+      "id": "raining", "source": "weather", "field": "precipitation_mm", "observedAtField": "timestamp",
+      "trueWhen": { "kind": "range", "min": 0.001, "max": 1000 }, "falseWhen": { "kind": "equals", "values": [0] }
+    },
+    {
+      "id": "noOutingToday", "source": "reading", "sensor": "urn:synthetic:sensor:resident-1-no-outing", "property": "noOutingToday",
+      "field": "value", "observedAtField": "timestamp", "coverageDateField": "coverage_date",
+      "trueWhen": { "kind": "equals", "values": [true] }, "falseWhen": { "kind": "equals", "values": [false] }
+    }
+  ],
+  "calendar": { "idField": "id", "titleField": "activity", "startField": "start" },
+  "rules": [
+    {
+      "id": "fridge", "enabled": false, "kind": "fridge", "subject": "urn:synthetic:fridge",
+      "open": "fridgeOpen", "occupied": "kitchenOccupied", "delayMs": 60000
+    },
+    {
+      "id": "outside-door", "enabled": false, "kind": "door", "subject": "urn:synthetic:outside-door",
+      "open": "outsideOpen", "nice": "niceWeather", "exemptBefore": "22:00", "delayMs": 300000
+    },
+    {
+      "id": "daily-walk", "enabled": false, "kind": "walk", "subject": "urn:synthetic:resident-1",
+      "noOuting": "noOutingToday", "raining": "raining", "at": "16:00"
+    },
+    {
+      "id": "bingo-departure", "enabled": false, "kind": "calendar", "subject": "urn:synthetic:resident-1",
+      "titleIncludes": "Bingo", "travelMs": 1200000, "preparationMs": 600000
+    }
+  ]
+}

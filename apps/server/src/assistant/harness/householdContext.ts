@@ -58,7 +58,7 @@ function records(value: unknown): value is Record<string, unknown>[] {
 /** Read all supported context fields without assuming a resident/profile ontology. */
 export async function buildSimulatorHouseholdContext(
   bridge: HomeSimulatorBridge,
-  options: { timeZone?: string; signal?: AbortSignal } = {},
+  options: { timeZone?: string; signal?: AbortSignal; calendarScope?: "today" | "supplied" } = {},
 ): Promise<HouseholdContext> {
   const signal = options.signal ?? AbortSignal.timeout(TOOL_LIMITS.externalReadTimeoutMs);
   const collectedAt = new Date().toISOString();
@@ -116,7 +116,7 @@ export async function buildSimulatorHouseholdContext(
       rows.push(...values);
       if (reply.data.has_more === false) {
         const today = householdDate(clock);
-        const data = tool === "get_agenda" ? rows.filter((event) => {
+        const data = tool === "get_agenda" && options.calendarScope !== "supplied" ? rows.filter((event) => {
           // Keep undated entries visible as unknown, rather than inventing dates.
           const start = event.start ?? event.start_time;
           if (typeof start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(start)) return start === today;

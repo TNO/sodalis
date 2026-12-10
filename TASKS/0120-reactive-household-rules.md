@@ -1,6 +1,6 @@
 # 0120 Add reactive household rules and durable triggers
 
-Status: open
+Status: done
 Priority: medium
 Subsystem: assistant
 Depends on: 0118, 0119
@@ -122,3 +122,20 @@ monitoring system.
   Rules and pending deadlines survive restarts; LLM runs do not. User chose
   no automatic replay when notification handoff is uncertain and no
   autonomous appliance control from proactive sessions.
+- 2026-12-10: Implemented `harness/reactiveRules.ts`, `reactiveSource.ts`,
+  `reactiveRuntime.ts`, native `reactiveConfig.ts`, notification poll/receipt
+  routes and `HouseholdNotifications.ts`/desktop wiring. The four rules use
+  explicit JSON settings, household-local replay time, freshness guards and
+  bounded deferral history. SQLite preserves timers and unique handoff
+  claims; pending work is freshly reconciled after restart, claimed work is
+  uncertain/not replayed. Avatar ownership, busy checks, foreground priority
+  and pre-handoff revalidation prevent routine interruption and stale
+  generated reminders. No automatic microphone or actuation capability is
+  added. Local behavior tests cover the four examples, DST/midnight,
+  calendar edits/reorder/reset, close/reopen, stale/quiet/busy conditions,
+  receipt uncertainty, overlapping-host claim deduplication and warnings not
+  becoming learned resident facts. Required test/typecheck/build and docs
+  build pass with local/mock providers. Native-only opt-in is documented in
+  `apps/server/README.md`; the example's IDs are synthetic and rules disabled.
+  Complete outing coverage, room-wide presence and event/reset revisions
+  remain explicit upstream data requests, not claimed simulator features.

@@ -12,6 +12,7 @@ import {
   createAssistantActionRuntime,
   readAssistantMode,
   WorkflowConversationOrchestrator,
+  ServerNotificationClient,
   type AppActionDefinition,
 } from "@sodalis/assistant";
 import type { AvatarBehaviorController } from "@sodalis/avatar";
@@ -67,6 +68,7 @@ describe("DesktopAvatarOverlay", () => {
   let mountedHost: HTMLElement | undefined;
   beforeEach(() => {
     vi.mocked(readAssistantMode).mockResolvedValue("turn");
+    vi.spyOn(ServerNotificationClient.prototype, "poll").mockResolvedValue({ enabled: false });
   });
 
   afterEach(() => {
@@ -100,6 +102,9 @@ describe("DesktopAvatarOverlay", () => {
     host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(workflow).toHaveBeenCalledWith("Hoe warm is het?"));
     expect(turn).not.toHaveBeenCalled();
+    expect(ServerNotificationClient.prototype.poll).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: expect.any(String), signal: expect.any(AbortSignal),
+    }));
   });
 
   it("shows configuration failure without enabling a microphone or falling back to turn mode", async () => {

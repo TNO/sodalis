@@ -93,6 +93,21 @@ function contents(messages: readonly ConversationMessage[]) {
 }
 
 describe("workflow conversation", () => {
+  it("speaks a notification only while idle without opening listening or learning a synthetic user message", async () => {
+    const { conversation, workflows, spoken } = setup();
+    conversation.setListening(true);
+    expect(await conversation.notifyHousehold("The fridge is open.")).toBe(false);
+    expect(spoken).toEqual([]);
+    conversation.setListening(false);
+    expect(await conversation.notifyHousehold("The fridge is open.")).toBe(true);
+    expect(spoken).toEqual(["The fridge is open."]);
+    expect(conversation.state.state).toBe("idle");
+    await conversation.submitUserMessage("Help with mail.");
+    expect(contents(workflows[0]!.request.messages)).toEqual(["user:Help with mail."]);
+    expect(await conversation.notifyHousehold("Walk reminder.")).toBe(false);
+    conversation.cancelTurn(true);
+  });
+
   it("acknowledges a side session only after its speech ends, without ending the foreground workflow", async () => {
     const { conversation, workflows, client, audioOutput } = setup();
     let finishSpeech!: () => void;

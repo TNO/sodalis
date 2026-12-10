@@ -89,6 +89,16 @@ export class WorkflowConversationOrchestrator {
     return this.snapshot;
   }
 
+  get notificationBusy(): boolean {
+    return this.running || Boolean(this.speech || this.sideContinuation) || this.utterancePending ||
+      this.submissions > 0 || this.snapshot.state !== "idle";
+  }
+
+  async notifyHousehold(text: string): Promise<boolean> {
+    if (this.notificationBusy) return false;
+    return this.speak(text);
+  }
+
   private get running(): boolean {
     return Boolean(this.active && !this.active.terminal);
   }
@@ -323,7 +333,7 @@ export class WorkflowConversationOrchestrator {
     } finally { this.advancingSide = false; }
   }
 
-  private async speak(text: string): Promise<void> {
+  private async speak(text: string): Promise<boolean> {
     this.stopSpeech();
     const speech = { id: this.createId("speech"), abort: new AbortController() };
     this.speech = speech;
@@ -336,11 +346,14 @@ export class WorkflowConversationOrchestrator {
       if (this.speech === speech) {
         this.speech = undefined;
         this.update({ state: this.running ? "thinking" : "idle" });
+        return true;
       }
+      return false;
     } catch (error) {
-      if (this.speech !== speech || speech.abort.signal.aborted) return;
+      if (this.speech !== speech || speech.abort.signal.aborted) return false;
       this.speech = undefined;
       this.update({ state: "error", error: message(error) });
+      return false;
     }
   }
 

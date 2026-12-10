@@ -135,14 +135,14 @@ code or account access.
 ## Reactive companion sessions and household context
 
 User-confirmed task definitions dated 2026-12-10; 0076 above is implemented,
-and 0119 and session coordination in 0118 are implemented; 0120 remains open. 0076 and 0119 are independent. 0119 deliberately precedes
+and 0119, session coordination in 0118, and reactive rules in 0120 are implemented. 0076 and 0119 are independent. 0119 deliberately precedes
 lower-numbered 0118; 0120 then adds rule-triggered notification sessions.
 The four-task scope is 0076, 0118, 0119, and 0120, without duplicating 0076's
 index entry. Broader durable-run and hands-free tasks remain separate.
 
 - [x] [0118 Coordinate foreground and side sessions](0118-session-coordination.md) *(safe pause, one execution/voice owner, in-process resume)*
 - [x] [0119 Build fresh household session context](0119-household-session-context.md) *(full available sourced snapshot, replacement seam, fresh-clock reads; simulator-first)*
-- [ ] [0120 Add reactive household rules and durable triggers](0120-reactive-household-rules.md) *(needs 0118, 0119; persistent deadlines, notification-only, no automatic listening)*
+- [x] [0120 Add reactive household rules and durable triggers](0120-reactive-household-rules.md) *(persistent deadlines, notification-only, no automatic listening; native opt-in)*
 
 ## Long-term memory and future scale
 

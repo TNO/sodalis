@@ -38,6 +38,8 @@ export async function createCompanionHarnessFromEnv(
   if (validateCompanionSettings(settings) === "off") return undefined;
   const bridgeUrl = settings.HOME_SIMULATOR_BRIDGE_URL?.trim();
   const bridge = bridgeUrl ? new HomeSimulatorBridge(bridgeUrl) : undefined;
+  const timeZone = settings.HOUSEHOLD_TIME_ZONE?.trim() || "Europe/Amsterdam";
+  new Intl.DateTimeFormat("en", { timeZone });
   const file = bridge ? undefined : settings.HOME_DATA_SQLITE_FILE?.trim();
   if (file) validateReadingsFile(file);
   const model = await createCompanionModel(settings);
@@ -66,8 +68,8 @@ export async function createCompanionHarnessFromEnv(
     ...options,
     maxConcurrentWorkflows: 1,
     ...(auditEnabled ? { audit: new FileCompanionAuditWriter() } : {}),
-    createSession: async ({ history, budget, observeModelRequest, memory, requestSideSession }) => {
-      const snapshot = bridge ? await buildSimulatorHouseholdContext(bridge) : undefined;
+    createSession: async ({ history, question, budget, observeModelRequest, memory, requestSideSession, notificationOnly }) => {
+      const snapshot = bridge ? await buildSimulatorHouseholdContext(bridge, { timeZone }) : undefined;
       let simulationTime = snapshot?.clock?.now;
       const simulator = bridge ? {
         bridge,
@@ -75,16 +77,21 @@ export async function createCompanionHarnessFromEnv(
         refreshClock: async () => { simulationTime = await bridge.readClock(); },
       } : undefined;
       const emailReader = emailProvider === "mock" ? createMockEmailReader() : undefined;
-      const tools = createHomeTools({
+      const availableTools = createHomeTools({
         ...(simulator ? { simulator } : {}),
         ...(graph ? { graph } : {}),
         ...(reader ? { reader } : {}),
         ...(emailReader ? { emailReader } : {}),
         budget,
       });
+      const notificationTools = new Set(["query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda"]);
+      const tools = notificationOnly ? availableTools.filter(({ name }) => notificationTools.has(name)) : availableTools;
+      const authority = notificationOnly
+        ? ["Notification-only authority: inform or suggest only. No device actions, app actions, confirmations, side sessions or automatic microphone/listening. Tool availability is host-restricted."]
+        : [];
       // Bytes conservatively bound tokens, including tool/history/prompt overhead.
       const contextBudget = model.model.contextWindow - model.model.maxTokens -
-        Buffer.byteLength(JSON.stringify({ history, tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) })) - 16_384;
+        Buffer.byteLength(JSON.stringify({ history, question, tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) })) - 16_384;
       return createCompanionSession({
         model,
         ...(requestSideSession ? { requestSideSession } : {}),
@@ -92,13 +99,13 @@ export async function createCompanionHarnessFromEnv(
         history,
         tools,
         ...(snapshot && bridge ? {
-          appendSystemPrompt: [renderHouseholdContext(snapshot, contextBudget)],
+          appendSystemPrompt: [...authority, renderHouseholdContext(snapshot, contextBudget)],
           refreshContext: async () => {
-            const current = await buildSimulatorHouseholdContext(bridge);
+            const current = await buildSimulatorHouseholdContext(bridge, { timeZone });
             simulationTime = current.clock?.now;
-            return renderHouseholdContext(current, contextBudget);
+            return [...authority, renderHouseholdContext(current, contextBudget)].join("\n");
           },
-        } : {}),
+        } : { appendSystemPrompt: authority }),
         ...(observeModelRequest ? { observeModelRequest } : {}),
       });
     },
