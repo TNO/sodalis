@@ -241,7 +241,9 @@ The native AI server can opt into deterministic local rules. Set
 `COMPANION_RULES_DB=/absolute/path/to/private/rules.sqlite`, alongside
 `COMPANION_HARNESS=pi` and `HOME_SIMULATOR_BRIDGE_URL`. The normal desktop
 workflow discovers this through `/api/assistant/notifications/poll`.
-No model runs while the avatar is disconnected or reports busy. There is no
+No new notification model run starts while the avatar is disconnected or
+reports busy. An already-running read-only run may finish, but its output
+remains blocked and must pass fresh eligibility/availability checks. There is no
 new microphone activation, appliance control or confirmation authority.
 Existing provider selections apply: enabling rules permits eligible reminders
 to invoke that configured model and speech provider. Use local/mock providers
@@ -279,7 +281,9 @@ executable rule language, automatic rule creation, route planning, inferred
 weather forecast, room audio routing or speaker recognition. The entire
 available 0119 household snapshot accompanies a new reminder session; memory
 consent/health filters are unchanged. Synthetic trigger prompts are not
-learned as resident statements.
+learned as resident statements. Notification answers enter assistant memory
+only after the owning avatar acknowledges successful speech, with a unique
+receipt identity; undelivered drafts and interrupted speech are not recorded.
 
 Only the existing read-only simulator tools and permitted memory recall are
 available to notification sessions; email, desktop actions and side spawning

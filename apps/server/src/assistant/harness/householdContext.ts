@@ -29,6 +29,7 @@ export interface HouseholdContext {
   readonly entities: ContextSection<HouseholdEntity>;
   readonly readings: ContextSection<Record<string, unknown>>;
   readonly calendar: ContextSection<Record<string, unknown>>;
+  readonly unassignedCalendar?: ContextSection<Record<string, unknown>>;
   readonly weather: ContextSection<Record<string, unknown>>;
 }
 
@@ -104,6 +105,7 @@ export async function buildSimulatorHouseholdContext(
       })));
     }
   }
+  let unassignedCalendar: ContextSection<Record<string, unknown>> | undefined;
   const paged = async (tool: "get_agenda" | "query_weather"): Promise<ContextSection<Record<string, unknown>>> => {
     const rows: Record<string, unknown>[] = [];
     let offset = 0;
@@ -115,15 +117,22 @@ export async function buildSimulatorHouseholdContext(
       if (!records(values)) return section(tool, collectedAt, rows, "unavailable", "Malformed source records", now);
       rows.push(...values);
       if (reply.data.has_more === false) {
+        const dated = tool === "get_agenda" ? rows.filter((event) => {
+          const start = event.start ?? event.start_time;
+          return typeof start === "string" && (/^\d{4}-\d{2}-\d{2}$/.test(start) ||
+            (/(Z|[+-]\d{2}:\d{2})$/i.test(start) && Number.isFinite(Date.parse(start))));
+        }) : rows;
+        const ambiguous = tool === "get_agenda" ? rows.filter((event) => !dated.includes(event)) : [];
+        if (ambiguous.length) unassignedCalendar = section(tool, collectedAt, ambiguous, "incomplete",
+          "Calendar entries with missing, invalid or offset-less starts cannot be assigned to a household date.", now);
         const today = householdDate(clock);
-        const data = tool === "get_agenda" && options.calendarScope !== "supplied" ? rows.filter((event) => {
-          // Keep undated entries visible as unknown, rather than inventing dates.
+        const data = tool === "get_agenda" && options.calendarScope !== "supplied" ? dated.filter((event) => {
           const start = event.start ?? event.start_time;
           if (typeof start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(start)) return start === today;
-          return typeof start !== "string" || !/(Z|[+-]\d{2}:\d{2})$/i.test(start) || !Number.isFinite(Date.parse(start)) ||
-            householdDate({ ...clock, now: start }) === today;
-        }) : rows;
-        return section(tool, collectedAt, data, "ok", undefined, now);
+          return typeof start === "string" && householdDate({ ...clock, now: start }) === today;
+        }) : dated;
+        return section(tool, collectedAt, data, ambiguous.length ? "incomplete" : "ok",
+          ambiguous.length ? "Some event dates are unknown; see unassignedCalendar, not today's agenda." : undefined, now);
       }
       if (values.length === 0 || reply.data.next_offset !== offset + values.length) break;
       offset += values.length;
@@ -143,7 +152,7 @@ export async function buildSimulatorHouseholdContext(
         latest.simulationTime !== now ? "Replay clock changed during collection" : latest.truncated ? "Latest-reading index was truncated" : undefined,
         latest.simulationTime)
       : unavailable("Home Simulator latest-reading index", latest.status === "catching_up" ? "Index catching up" : latest.reason),
-    calendar, weather,
+    calendar, weather, ...(unassignedCalendar ? { unassignedCalendar } : {}),
   };
 }
 

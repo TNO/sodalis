@@ -16,8 +16,9 @@ function setup() {
   });
   const engine = new ReactiveHouseholdRules(":memory:", config, () => {});
   const queued: { input: WorkflowStartInput; valid: () => Promise<boolean>; options: WorkflowStartOptions }[] = [];
-  const workflows: Pick<CompanionWorkflows, "enqueueNotification" | "cancelNotification" | "setPresentationBlocked" | "activeCount"> = {
+  const workflows: Pick<CompanionWorkflows, "enqueueNotification" | "cancelNotification" | "setPresentationBlocked" | "activeCount" | "recordNotificationDelivery"> = {
     activeCount: 0, cancelNotification: vi.fn(), setPresentationBlocked: vi.fn(),
+    recordNotificationDelivery: vi.fn(),
     enqueueNotification: (input, valid, options) => {
       queued.push({ input, valid, options });
       return { status: "queued", done: new Promise<TerminalWorkflowEvent>(() => {}) };
@@ -38,6 +39,26 @@ function setup() {
 }
 
 describe("reactive avatar delivery", () => {
+  it("records notification memory only after an owned successful speech receipt, with a unique idempotent identity", async () => {
+    const h = setup();
+    await h.runtime.tick();
+    h.setTime("2026-12-10T12:01:00Z");
+    await h.runtime.tick();
+    await h.runtime.poll("avatar", false);
+    const job = h.queued[0]!;
+    job.options.onEvent({ type: "answer", workflowId: job.input.workflowId, inputId: "trigger", sequence: 1, text: "The fridge is open." });
+    const notification = await h.runtime.poll("avatar", false);
+    expect(notification?.text).toBe("The fridge is open.");
+    await h.runtime.poll("other-avatar", false, { id: notification!.id, delivered: true });
+    expect(h.workflows.recordNotificationDelivery).not.toHaveBeenCalled();
+    await h.runtime.poll("avatar", false, { id: notification!.id, delivered: true });
+    await h.runtime.poll("avatar", false, { id: notification!.id, delivered: true });
+    expect(h.workflows.recordNotificationDelivery).toHaveBeenCalledExactlyOnceWith(
+      "notification:test", notification!.id, "The fridge is open.",
+    );
+    h.runtime.close();
+  });
+
   it("waits while busy, uses notification-only authority, and suppresses closure during generation before claiming", async () => {
     const h = setup();
     await h.runtime.tick();
@@ -73,6 +94,7 @@ describe("reactive avatar delivery", () => {
     expect(h.engine.inspect()[0]!.state).toBe("attempted");
     await h.runtime.poll("avatar", false, { id: delivery!.id, delivered: false });
     expect(h.engine.inspect()[0]!.state).toBe("uncertain");
+    expect(h.workflows.recordNotificationDelivery).not.toHaveBeenCalled();
     expect(await h.runtime.poll("avatar", false)).toBeUndefined();
     h.runtime.close();
   });

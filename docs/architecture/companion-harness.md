@@ -138,6 +138,8 @@ household timezone; the builder accepts another explicit timezone. Local-day
 filtering uses the replay clock, not the wall clock. Full profiles are included
 under the agreed synthetic/signup-consent assumption, separately from
 consent-filtered memory retrieval. All source text is untrusted data.
+Missing, invalid or offset-less agenda starts remain visible separately as
+`unassignedCalendar`, not as today's events; the calendar is marked incomplete.
 
 The context renderer checks a conservative UTF-8-byte token bound against the
 model budget after tool/history/output reservations. Required facts are not
@@ -225,8 +227,10 @@ execution slot until any in-flight tool acknowledges cancellation.
 Notification capability is narrower than main-session capability: an explicit
 read-only tool allowlist excludes email/app controls and side sessions.
 Prompts cannot grant actuator or confirmation authority. No trigger becomes
-a synthetic learned resident statement. Existing memory policy and the
-desktop/iframe boundary are unchanged.
+a synthetic learned resident statement. Notification drafts enter no memory;
+only an owning avatar's successful speech receipt records an assistant turn,
+using the unique receipt ID for idempotency across distinct occurrences.
+Existing memory policy and the desktop/iframe boundary are unchanged.
 
 A single idle avatar polls for generated notifications; it also reports
 busy/listening/confirmation state and keeps heartbeating during speech.

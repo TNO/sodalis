@@ -719,7 +719,7 @@ class WorkflowRun {
       return;
     }
     this.state = "done";
-    if (event.type === "answer") {
+    if (event.type === "answer" && !this.input.notificationOnly) {
       this.recordMemory(() => this.memory?.recordAssistantTurn({ sessionId: this.sessionId, turnId: event.inputId, text: event.text }));
     }
     this.recordAudit("workflow.terminal", {
@@ -865,6 +865,16 @@ export class CompanionWorkflows {
   constructor(private readonly options: CompanionWorkflowsOptions) {
     this.limits = { ...WORKFLOW_LIMITS, ...options.limits };
     this.maxConcurrentWorkflows = options.maxConcurrentWorkflows ?? 4;
+  }
+
+  recordNotificationDelivery(sessionId: string, turnId: string, text: string): void {
+    try {
+      const memory = this.options.memoryForSession?.(sessionId);
+      memory?.recordAssistantTurn({ sessionId, turnId, text });
+      memory?.flush();
+    } catch (error) {
+      console.error(`Recording delivered notification "${turnId}" failed:`, error);
+    }
   }
 
   async startResident(input: WorkflowStartInput, options: WorkflowStartOptions): Promise<WorkflowStartResult> {

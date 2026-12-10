@@ -2,14 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import type { CompanionWorkflows } from "./workflow.js";
 import type { ReactiveHouseholdRules, RuleDiagnostic, RuleOccurrence, RuleSnapshot } from "./reactiveRules.js";
 
-type WorkflowQueue = Pick<CompanionWorkflows, "enqueueNotification" | "cancelNotification" | "setPresentationBlocked" | "activeCount">;
+type WorkflowQueue = Pick<CompanionWorkflows, "enqueueNotification" | "cancelNotification" | "setPresentationBlocked" | "activeCount" | "recordNotificationDelivery">;
 interface Job { readonly occurrence: RuleOccurrence; readonly workflowId: string; text?: string }
 export interface HouseholdNotification { readonly id: string; readonly text: string }
 
 /** One leased avatar channel. The lease uses wall time only for connection liveness. */
 export class ReactiveHouseholdRuntime {
   private readonly jobs = new Map<string, Job>();
-  private readonly receipts = new Map<string, { owner: string; occurrenceId: string }>();
+  private readonly receipts = new Map<string, { owner: string; occurrenceId: string; text: string }>();
   private owner: string | undefined;
   private leaseUntil = 0;
   private busy = true;
@@ -105,6 +105,9 @@ export class ReactiveHouseholdRuntime {
       const pending = this.receipts.get(receipt.id);
       if (pending?.owner === sessionId) {
         this.engine.acknowledge(pending.occurrenceId, receipt.delivered);
+        if (receipt.delivered) this.workflows.recordNotificationDelivery(
+          `notification:${this.engine.config.householdId}`, receipt.id, pending.text,
+        );
         this.receipts.delete(receipt.id);
       }
     }
@@ -120,7 +123,7 @@ export class ReactiveHouseholdRuntime {
       if (!this.available || this.owner !== sessionId || this.workflows.activeCount > 0 || !this.current(job)) return undefined;
       if (!this.engine.claim(job.occurrence.id, job.occurrence.token)) return undefined;
       const id = randomUUID();
-      this.receipts.set(id, { owner: sessionId, occurrenceId: job.occurrence.id });
+      this.receipts.set(id, { owner: sessionId, occurrenceId: job.occurrence.id, text: job.text });
       this.jobs.delete(job.occurrence.id);
       this.busy = true;
       this.workflows.setPresentationBlocked(true);

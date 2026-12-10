@@ -107,3 +107,8 @@ delivery remains in 0038; this task is simulator-first.
   locally. Profile/calendar examples are synthetic contract fixtures, not a
   claim that a particular live dataset has every field. Automatic session
   resume consumes the refresh seam in 0118; this task supplies that seam.
+- 2026-12-10: Final Spec review found offset-less starts were retained inside
+  today's agenda. `householdContext.ts` now preserves missing/invalid/offset-less
+  starts separately as sourced `unassignedCalendar` data and marks the calendar
+  incomplete, rather than inventing local-time semantics. A builder regression
+  covers a prior-date offset-less entry and an undated entry.

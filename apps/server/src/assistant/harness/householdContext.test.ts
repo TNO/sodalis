@@ -4,6 +4,23 @@ import { fakeHomeSimulator, SIMULATION_TIME } from "./homeSimulator.test-support
 import { buildSimulatorHouseholdContext, renderHouseholdContext, householdDate } from "./householdContext.js";
 
 describe("household session context", () => {
+  it("keeps offset-less and undated calendar entries explicitly unassigned rather than calling them today's agenda", async () => {
+    const bridge = await fakeHomeSimulator();
+    bridge.replies.set("/tools/get_context", { body: { entities: [], has_more: false } });
+    bridge.replies.set("/tools/get_agenda", { body: { as_of: SIMULATION_TIME, has_more: false, events: [
+      { id: "today", start: "2025-02-15T16:00:00+01:00" },
+      { id: "offset-less-yesterday", start: "2025-02-14T14:00:00" },
+      { id: "undated" },
+    ] } });
+    try {
+      const snapshot = await buildSimulatorHouseholdContext(new HomeSimulatorBridge(bridge.url));
+      expect(snapshot.calendar.data.map(({ id }) => id)).toEqual(["today"]);
+      expect(snapshot.unassignedCalendar?.data.map(({ id }) => id)).toEqual(["offset-less-yesterday", "undated"]);
+      expect(snapshot.unassignedCalendar?.status).toBe("incomplete");
+      expect(snapshot.calendar.status).toBe("incomplete");
+    } finally { await bridge.close(); }
+  });
+
   it("includes full synthetic profiles, exact identifiers, current readings and today's agenda", async () => {
     const bridge = await fakeHomeSimulator();
     bridge.replies.set("/tools/get_context", {

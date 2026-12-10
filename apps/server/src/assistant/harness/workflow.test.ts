@@ -205,7 +205,12 @@ describe("Pi memory at the workflow boundary", () => {
       if (queued.status !== "queued") throw new Error("Not queued");
       await queued.done;
       await service.drain();
-      expect(memory.store.listTurns().map(({ role }) => role)).toEqual(["assistant"]);
+      expect(memory.store.listTurns()).toEqual([]);
+      h.workflows.recordNotificationDelivery("notification", "occurrence-1", "Consider a walk.");
+      h.workflows.recordNotificationDelivery("notification", "occurrence-1", "Consider a walk.");
+      h.workflows.recordNotificationDelivery("notification", "occurrence-2", "The fridge is open.");
+      await service.drain();
+      expect(memory.store.listTurns().map(({ role }) => role)).toEqual(["assistant", "assistant"]);
       expect(memory.store.listItems()).toEqual([]);
       expect(extractor.requests).toEqual([]);
     } finally { await service.stop(); memory.close(); }

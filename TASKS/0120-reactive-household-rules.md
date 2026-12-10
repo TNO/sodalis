@@ -139,3 +139,11 @@ monitoring system.
   `apps/server/README.md`; the example's IDs are synthetic and rules disabled.
   Complete outing coverage, room-wide presence and event/reset revisions
   remain explicit upstream data requests, not claimed simulator features.
+- 2026-12-10: Final Standards review found notification drafts entered memory
+  before presentation and reused a turn identity. `workflow.ts` now excludes
+  drafts; `reactiveRuntime.ts` records assistant context only after an owned
+  successful speech receipt, using its unique idempotent identity. Tests cover
+  draft/interrupted delivery exclusion, receipt ownership/duplicates, distinct
+  occurrences and no learned resident facts. Corrected the busy-avatar guide:
+  no new run starts while busy/offline, but a prior read-only run may finish
+  without handing off speech until fresh availability/eligibility checks pass.
