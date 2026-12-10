@@ -235,6 +235,44 @@ describe("Home Simulator assistant tools", () => {
     ]);
   });
 
+  it("ranks the matching TV sensor first and suggests a corrected retry without executing it", async () => {
+    const h = await setup();
+    const tv = { sensor_uri: "urn:home:sensor:tv-main-power", target_uri: "urn:home:living-room-tv", property: "Power" };
+    h.replies.set("/observations/latest", { body: snapshot([
+      reading("urn:home:sensor:stove-power", "urn:home:stove", "Power"),
+      reading(tv.sensor_uri, tv.target_uri, tv.property),
+    ]) });
+    const rejected = await call(h.tools, "query_sensor_data", {
+      latest: true, sensor_uri: "urn:guessed:sensor_tv-power", property: "Power",
+    });
+    expect(rejected).toMatchObject({
+      status: "invalid_arguments",
+      reason: expect.stringMatching(/^wrong identifier, not missing data.*retry.*does not prove the home lacks/i),
+      suggested: tv,
+    });
+    expect((rejected.source_feedback as { sources: unknown[] }).sources[0]).toEqual(tv);
+    expect(h.requests.map(({ path }) => path)).toEqual(["/clock", "/observations/latest"]);
+  });
+
+  it("offers both equally similar TVs without suggesting one over the other", async () => {
+    const h = await setup();
+    const living = { sensor_uri: "urn:home:living-tv-power", target_uri: "urn:home:living-tv", property: "Power" };
+    const bedroom = { sensor_uri: "urn:home:bedroom-tv-power", target_uri: "urn:home:bedroom-tv", property: "Power" };
+    h.replies.set("/observations/latest", { body: snapshot([
+      reading("urn:home:oven-power", "urn:home:oven", "Power"),
+      reading(living.sensor_uri, living.target_uri, living.property),
+      reading(bedroom.sensor_uri, bedroom.target_uri, bedroom.property),
+    ]) });
+    const rejected = await call(h.tools, "query_sensor_data", { latest: true, sensor_uri: "urn:guess:tv-power" });
+    expect(rejected).toMatchObject({
+      status: "invalid_arguments",
+      reason: expect.stringMatching(/ask the resident or query each candidate/i),
+    });
+    expect(rejected).not.toHaveProperty("suggested");
+    expect((rejected.source_feedback as { sources: unknown[] }).sources.slice(0, 2))
+      .toEqual(expect.arrayContaining([living, bedroom]));
+  });
+
   it("bounds empty filtered history and latest results without cutting source identifiers", async () => {
     const h = await setup();
     const sources = Array.from({ length: 8 }, (_, index) => ({
@@ -545,6 +583,31 @@ describe("Home Simulator assistant tools", () => {
     ]);
   });
 
+  it("ranks similar context entities ahead of type-diverse fallback within the feedback bound", async () => {
+    const h = await setup();
+    const device = "urn:home:Device";
+    const door = entity("door-113", [device], "Voordeur");
+    const doorSensor = entity("sensor-114", [device], "Voordeur sensor");
+    const room = entity("kitchen", ["urn:home:Room"]);
+    serveContext(h, [
+      ...Array.from({ length: 200 }, (_, index) => entity(`device-${index}`, [device], `Device ${index}`)),
+      doorSensor, door, room,
+    ]);
+    const result = await call(h.tools, "get_context", { entity_uri: "urn:guess:voordeurr" });
+    expect(result).toMatchObject({
+      status: "invalid_arguments",
+      reason: expect.stringMatching(/^wrong identifier, not missing data.*retry/i),
+      suggested: { uri: door.uri, label: door.name, types: door.types },
+      candidates_truncated: true, listing_complete: true, listed_entities: 203,
+    });
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(12_000);
+    const uris = (result.candidates as { uri: string }[]).map(({ uri }) => uri);
+    expect(uris.slice(0, 3)).toEqual([door.uri, doorSensor.uri, room.uri]);
+    expect(listingOffsets(h)).toEqual([0, 50, 100, 150, 200]);
+    expect(h.requests.filter(({ body }) => body.entity_uri).map(({ body }) => body.entity_uri))
+      .toEqual(["urn:guess:voordeurr"]);
+  });
+
   it("pages the context listing so a candidate on the last page is surfaced with its types", async () => {
     const h = await setup();
     const entities = [
@@ -848,7 +911,8 @@ describe("Home Simulator assistant tools", () => {
       h.replies.set("/observations/latest", { body: snapshot([reading(`${prefix}stove-power`, `${prefix}stove`, "Power")]) });
       expect(await call(h.tools, "query_sensor_data", { sensor_uri: "urn:infai:ses:smart-home:home:stove", changes: true })).toEqual({
         status: "invalid_arguments",
-        reason: expect.stringMatching(/copy sensor_uri and property exactly.*does not prove the home lacks/i),
+        reason: expect.stringMatching(/^wrong identifier, not missing data.*copy sensor_uri and property exactly.*does not prove the home lacks/i),
+        suggested: { sensor_uri: `${prefix}stove-power`, target_uri: `${prefix}stove`, property: "Power" },
         source_feedback: {
           scope: "Sensors and properties observed up to the replay clock; not a declared device inventory.",
           complete: true, filter_observation: "not_observed",
