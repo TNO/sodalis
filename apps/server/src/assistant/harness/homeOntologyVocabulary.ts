@@ -3,7 +3,6 @@ import type { HomeSimulatorBridge } from "./homeSimulator.js";
 
 const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const VOCABULARY_LIMIT = 1_000;
-const VOCABULARY_TIMEOUT_MS = 1_000;
 
 async function readVocabulary(bridge: HomeSimulatorBridge, pattern: string, signal: AbortSignal): Promise<Set<string> | undefined> {
   // Ask for one extra solution so the bridge can report truncation.
@@ -81,10 +80,10 @@ function suggestions(iri: string, known: Set<string>): string[] {
     .slice(0, 3).map(({ candidate }) => candidate);
 }
 
-export function createOntologyVocabularyCheck(bridge: HomeSimulatorBridge) {
+export function createOntologyVocabularyCheck(bridge: HomeSimulatorBridge, timeoutMs: number) {
   async function load() {
     // Share the read across parallel calls without tying it to the first call's cancellation.
-    const signal = AbortSignal.timeout(VOCABULARY_TIMEOUT_MS);
+    const signal = AbortSignal.timeout(timeoutMs);
     const [predicates, classes] = await Promise.all([
       readVocabulary(bridge, "?subject ?term ?object .", signal),
       readVocabulary(bridge, `?subject <${RDF_TYPE}> ?term .`, signal),
@@ -95,7 +94,10 @@ export function createOntologyVocabularyCheck(bridge: HomeSimulatorBridge) {
   }
   let vocabulary: ReturnType<typeof load> | undefined;
   return async (query: string, signal: AbortSignal) => {
-    const terms = await (vocabulary ??= load());
+    const terms = await (vocabulary ??= load().then((terms) => {
+      if (!terms) vocabulary = undefined;
+      return terms;
+    }));
     signal.throwIfAborted();
     if (!terms) return undefined;
     let parsed: SparqlQuery;

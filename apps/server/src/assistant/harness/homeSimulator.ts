@@ -743,7 +743,8 @@ const descriptions: Record<SimulatorToolName, string> = {
 };
 
 export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolRunner): ToolDefinition[] {
-  const checkVocabulary = createOntologyVocabularyCheck(source.bridge);
+  // Reserve half of the tool budget for the actual query after vocabulary reads.
+  const checkVocabulary = createOntologyVocabularyCheck(source.bridge, TOOL_LIMITS.externalReadTimeoutMs / 2);
   return TOOL_NAMES.map((name) => defineTool({
     name,
     label: `Home Simulator: ${name}`,
@@ -824,7 +825,7 @@ const CATALOGUE_GROUPS = {
   People: ["Person", "Resident", "AssistedResident"],
   "Home and household": ["Home", "Household", "Dwelling", "Building", "Apartment"],
   "Doors and windows": ["Door", "Window"],
-  "Appliances and devices": ["Appliance", "Device", "Sensor", "Actuator"],
+  "Appliances and devices": ["Appliance", "Device", "Actuator"],
   "Other labelled entities": [],
 } as const;
 
@@ -846,6 +847,7 @@ function catalogueRows(entities: readonly ContextCandidate[], readings: readonly
   const groups = Object.entries(CATALOGUE_GROUPS) as [CatalogueGroup, readonly string[]][];
   const rows = new Map(groups.map(([group]): [CatalogueGroup, CatalogueRow[]] => [group, []]));
   const byUri = new Map(entities.map((entity) => [entity.uri, entity]));
+  const observedSensorUris = new Set(readings.map(({ sensor_uri }) => sensor_uri));
   for (const reading of readings) {
     const { sensor_uri, target_uri, property, unit } = reading;
     const target = byUri.get(target_uri);
@@ -857,6 +859,7 @@ function catalogueRows(entities: readonly ContextCandidate[], readings: readonly
     });
   }
   for (const { uri, label, types } of entities) {
+    if (observedSensorUris.has(uri)) continue;
     const names = types.map(className);
     if (!label.trim() || label === uri || names.some((name) => STRUCTURAL_CLASSES.has(name))) continue;
     // Prefer the most specific grouping for multiply typed entities.

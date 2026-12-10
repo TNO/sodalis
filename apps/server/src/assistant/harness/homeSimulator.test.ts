@@ -99,6 +99,19 @@ describe("Home Simulator replay addendum", () => {
     expect(prompt.indexOf(sam.uri)).toBeLessThan(prompt.indexOf("Simulated now:"));
   });
 
+  it("lists an observed sensor only in the sensor group even when it is also a device", async () => {
+    const h = await setup();
+    const sensor = entity("meter", ["https://example.org/Sensor", "https://example.org/Device"], "Power meter");
+    const appliance = entity("kettle", ["https://example.org/Appliance"], "Kettle");
+    serveContext(h, [sensor, appliance]);
+    h.replies.set("/observations/latest", { body: snapshot([reading(sensor.uri, appliance.uri, "Power")]) });
+
+    const prompt = await buildHomeSimulatorAddendum({ bridge: h.bridge, simulationTime: SIMULATION_TIME });
+    expect(prompt).toContain(`"sensor_uri":"${sensor.uri}"`);
+    expect(prompt).not.toContain(`"uri":"${sensor.uri}"`);
+    expect(prompt).toContain(`"uri":"${appliance.uri}"`);
+  });
+
   it("keeps sensors, rooms and people first and reports rows that did not fit", async () => {
     const h = await setup();
     const devices = Array.from({ length: 120 }, (_, n) =>
@@ -177,6 +190,28 @@ describe("Home Simulator ontology vocabulary", () => {
     expect(JSON.stringify(result)).toContain("https://example.org/app/Person");
     expect(result.reason).toContain("get_context");
     expect(h.requests.some(({ body }) => body.query === query)).toBe(false);
+  });
+
+  it("retries the vocabulary after a failed read and then rejects an unknown class", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = await setup();
+    const recovered = serveOntology(h);
+    const query = "PREFIX home: <https://example.org/home/> SELECT ?s WHERE { ?s a home:Person }";
+    h.replies.set("/tools/query_ontology", {
+      ...recovered,
+      statusFor: ({ query }) => String(query).includes("rdf-syntax-ns#type") ? 503 : 200,
+    });
+
+    expect(await call(h.tools, "query_ontology", {
+      query: "SELECT ?s WHERE { ?s a <https://example.org/app/Person> }",
+    })).toMatchObject({ status: "no_data" });
+    h.replies.set("/tools/query_ontology", recovered);
+    expect(await call(h.tools, "query_ontology", { query })).toMatchObject({
+      status: "invalid_arguments",
+      unknown_vocabulary: [{
+        kind: "class", iri: "https://example.org/home/Person", suggestions: ["https://example.org/app/Person"],
+      }],
+    });
   });
 
   it("rejects unknown predicates in a nested property path and ranks the same local name first", async () => {

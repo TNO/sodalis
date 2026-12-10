@@ -363,8 +363,9 @@ Before the clock text, each workflow adds a home catalogue built locally from
 up to eight unfiltered `get_context` pages and one latest-reading index snapshot
 at that workflow's replay clock. It groups resident-facing labelled entities
 with their full URIs and class IRIs, and lists observed sensor sources with
-`target_uri`, `property` and unit, not actual readings. Copy identifiers from
-it when present; use `query_sensor_data` for values. The catalogue is capped
+`target_uri`, `property` and unit, not actual readings. Observed sensors are
+not repeated in the entity groups. Copy identifiers from the catalogue when
+present; use `query_sensor_data` for values. The catalogue is capped
 at 8,000 characters, keeping sensors, rooms and people first. Omission counts
 and incomplete listings are explicit. Use `get_context` paging or unfiltered
 `query_sensor_data` to discover more; absence from the catalogue is not evidence
@@ -453,8 +454,9 @@ Simulator graph. Queries with unknown predicates or classes return
 lists the unrecognized IRIs and up to three similar known terms per IRI, with
 the same local name ranked first. Use `get_context` to find individual entities
 and their relationships. Unparseable SPARQL and queries for which the vocabulary
-read fails or is incomplete are forwarded unchanged; valid queries with no
-matches still return `no_data`.
+read fails or is incomplete are forwarded unchanged. A failed vocabulary read
+is retried on the next distinct `query_ontology` call in the workflow. Valid
+queries with no matches still return `no_data`.
 
 An empty sensor lookup (latest or history) with a sensor or property filter
 includes bounded `source_feedback` from one index snapshot. `observed` means
