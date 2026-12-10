@@ -68,8 +68,10 @@ convergence is implemented.
   satisfy or change memory consent, retention, or deletion policy.
 - A new workflow may repeat earlier retrieval. Longer-lived sessions, durable
   runs, caching, and additional readers require concrete journeys or measurements.
-- The workflow path currently has neither desktop actions nor long-term memory.
-  The existing turn path retains both its action and optional-memory behavior.
+- The initial workflow path had neither desktop actions nor long-term memory.
+  Task 0076 subsequently connected the existing consent-governed memory service
+  without changing its policy. Desktop actions remain separate work.
+  The existing turn path retains its action and optional-memory behavior.
   Pi working context is not a replacement for layered memory.
 - [ADR 0003](0003-trusted-desktop-boundary.md) still governs Aster/desktop access;
   [ADR 0005](0005-long-term-memory.md) still governs memory consent, provenance,

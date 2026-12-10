@@ -3,6 +3,7 @@ import type { ConversationMessage } from "@sodalis/assistant";
 import type { ToolBudget } from "./tools.js";
 import type { CompanionModelRequestObservation } from "./companionSession.js";
 import type { CompanionAuditEvent, CompanionAuditSink } from "./audit.js";
+import type { MemoryService } from "@sodalis/memory";
 
 /**
  * One foreground companion workflow per resident conversation: start, steer
@@ -69,7 +70,10 @@ export interface CompanionWorkflowsOptions {
     readonly question: string;
     readonly budget: ToolBudget;
     readonly observeModelRequest?: (observation: CompanionModelRequestObservation) => void;
+    readonly memory?: MemoryService;
   }) => Promise<AgentSession>;
+  /** Trusted host binding; never selected by a model or request payload. */
+  readonly memoryForSession?: (sessionId: string) => MemoryService | undefined;
   readonly limits?: Partial<WorkflowLimits>;
   readonly maxConcurrentWorkflows?: number;
   /** Local developer diagnostics; omitted by default and never sent to residents. */
@@ -244,6 +248,7 @@ class WorkflowRun {
     private readonly onEvent: (event: WorkflowEvent) => void,
     private readonly onFinished: () => void,
     private readonly audit: CompanionAuditSink | undefined,
+    private readonly memory: MemoryService | undefined,
   ) {
     this.sessionId = input.sessionId;
     this.workflowId = input.workflowId;
@@ -267,11 +272,13 @@ class WorkflowRun {
     }
     this.emit({ type: "started", workflowId: this.workflowId, sequence: this.sequence++ });
     const question = this.input.messages.at(-1)!.content;
+    this.recordMemory(() => this.memory?.recordUserTurn({ sessionId: this.sessionId, turnId: this.input.inputId, text: question }));
     let session: AgentSession;
     try {
       session = await createSession({
         history: this.input.messages.slice(0, -1),
         question: this.input.messages.at(-1)!.content,
+        ...(this.memory ? { memory: this.memory } : {}),
         budget: { onUnproductive: () => this.stopAtLimit("limit") },
         ...(this.audit ? { observeModelRequest: (observation) => this.recordModelRequest(observation) } : {}),
       });
@@ -306,6 +313,7 @@ class WorkflowRun {
     this.latestAcceptedInputId = inputId;
     this.candidate = undefined;
     this.recordAudit("workflow.input.accepted", { inputId, text });
+    this.recordMemory(() => this.memory?.recordUserTurn({ sessionId: this.sessionId, turnId: inputId, text }));
     if (!this.session) return "accepted";
     this.expectedUserMessages.push([inputId]);
     // A failed or unconsumed steer is resubmitted when the run settles.
@@ -530,6 +538,9 @@ class WorkflowRun {
   private finish(event: TerminalWorkflowEvent): void {
     if (this.state !== "running") return;
     this.state = "done";
+    if (event.type === "answer") {
+      this.recordMemory(() => this.memory?.recordAssistantTurn({ sessionId: this.sessionId, turnId: event.inputId, text: event.text }));
+    }
     this.recordAudit("workflow.terminal", {
       outcome: event.type,
       terminalCode: event.type === "failed" ? event.code : undefined,
@@ -555,6 +566,12 @@ class WorkflowRun {
         .finally(() => session.dispose());
     }
     this.onFinished();
+    this.memory?.flush();
+  }
+
+  private recordMemory(record: () => unknown): void {
+    try { record(); }
+    catch (error) { console.error(`Memory recording failed for workflow "${this.workflowId}":`, error); }
   }
 
   private emit(event: WorkflowEvent): void {
@@ -667,7 +684,7 @@ export class CompanionWorkflows {
     const run = new WorkflowRun(input, this.limits, options.onEvent, () => {
       if (this.runs.get(input.workflowId) === run) this.runs.delete(input.workflowId);
       options.signal?.removeEventListener("abort", onAbort);
-    }, this.options.audit);
+    }, this.options.audit, this.options.memoryForSession?.(input.sessionId));
     const onAbort = () => run.disconnect();
     this.runs.set(input.workflowId, run);
     options.signal?.addEventListener("abort", onAbort, { once: true });

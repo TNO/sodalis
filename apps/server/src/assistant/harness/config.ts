@@ -1,4 +1,5 @@
 import type { LlmProviderSettings } from "../providers.js";
+import type { MemoryService } from "@sodalis/memory";
 import { createCompanionModel } from "./companionModel.js";
 import { createCompanionSession } from "./companionSession.js";
 import { SqliteReadingsReader } from "./externalData.js";
@@ -30,6 +31,7 @@ const DEFAULT_SQLITE_ENDPOINT = "local://simulation/timeseries.sqlite";
  */
 export async function createCompanionHarnessFromEnv(
   settings: CompanionHarnessSettings,
+  options: { readonly memoryForSession?: (sessionId: string) => MemoryService | undefined } = {},
 ): Promise<CompanionWorkflows | undefined> {
   const emailProvider = validateEmailSettings(settings);
   const auditEnabled = validateCompanionAuditSettings(settings);
@@ -61,12 +63,14 @@ export async function createCompanionHarnessFromEnv(
     console.warn("COMPANION_HARNESS=pi without HOME_GRAPH_URL: home tools report unavailable.");
   }
   return new CompanionWorkflows({
+    ...options,
     ...(auditEnabled ? { audit: new FileCompanionAuditWriter() } : {}),
-    createSession: async ({ history, budget, observeModelRequest }) => {
+    createSession: async ({ history, budget, observeModelRequest, memory }) => {
       const simulator = bridge ? { bridge, simulationTime: await bridge.readClock() } : undefined;
       const emailReader = emailProvider === "mock" ? createMockEmailReader() : undefined;
       return createCompanionSession({
         model,
+        ...(memory ? { memory } : {}),
         history,
         tools: createHomeTools({
           ...(simulator ? { simulator } : {}),

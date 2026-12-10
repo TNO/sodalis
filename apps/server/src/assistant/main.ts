@@ -7,7 +7,9 @@ import { createLlmProvider } from "./providers.js";
 const provider = createLlmProvider(process.env);
 const memory = await createMemoryFromEnv(process.env);
 memory?.service.start();
-const workflows = await createCompanionHarnessFromEnv(process.env);
+const workflows = await createCompanionHarnessFromEnv(process.env, {
+  ...(memory ? { memoryForSession: () => memory.service } : {}),
+});
 serveService(
   createAssistantApp({
     provider,

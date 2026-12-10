@@ -245,8 +245,10 @@ according to `GET /api/assistant/config`, which returns only
 `{mode: "workflow"}` or `{mode: "turn"}` with caching disabled. The same desktop
 image supports both without a build flag. Discovery failure is displayed and disables assistant input rather than
 silently switching modes. Reload the desktop after changing the server mode.
-Workflow mode offers no app actions or long-term-memory integration; turn mode
-retains both its exact-action confirmations and optional-memory behavior.
+Workflow mode offers no app actions. Both paths use the configured optional
+memory service with its existing consent, health, retention and deletion
+controls. Pi refreshes memory before model requests and provides the bounded
+`recall_memory` tool; it does not archive complete Pi transcripts.
 
 ### Development-only audit
 
@@ -576,8 +578,10 @@ It loads a fixed snapshot of the simulator import on `127.0.0.1:7687`, and its
 copied into this repository. The step-by-step setup and every variable are in
 [Companion workflow against the test graph](../../docs/development-stack.md#companion-workflow-against-the-test-graph).
 
-This path neither retrieves nor records long-term memory; connecting Pi sessions
-to it is [deferred](../../TASKS/0067-companion-harness.md#deferred-directions-not-scheduled-requirements).
+This path now retrieves and records through the existing optional memory
+service (0076). Memory remains off unless configured and permitted; assistant
+answers are context only, not a fact source. The host binds the service, not
+the request or model.
 Automated tests use Pi's
 scripted faux model and never call a paid model. The direct graph checks in
 `homeGraph.integration.test.ts` run only when `HOME_GRAPH_TEST_URL` and

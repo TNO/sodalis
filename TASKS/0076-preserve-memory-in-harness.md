@@ -1,6 +1,6 @@
 # 0076 Integrate existing memory into the Pi harness
 
-Status: open
+Status: done
 Priority: medium
 Subsystem: assistant
 Depends on: none
@@ -79,3 +79,15 @@ writes. Full household startup profiles belong to
   Coordinate public session hooks with `TASKS/0118-session-coordination.md`
   and keep profile snapshots separate from retrieved memory in
   `TASKS/0119-household-session-context.md`.
+- 2026-12-10: Implemented host-bound memory in `harness/config.ts`,
+  `companionSession.ts`, `memory.ts`, and `workflow.ts`, wired by
+  `assistant/main.ts`. Provider-only memory blocks and recall results are
+  refreshed per model request; accepted input IDs deduplicate recording.
+  Separate services are required for separate authorized memory scopes;
+  the default deployment retains its single-household service. Public Pi
+  tests cover learning, correction/deletion, consent, health filtering,
+  isolated host bindings, recall provenance, and advice not becoming facts.
+  `pnpm test`, `pnpm typecheck`, and `pnpm build` passed with local/faux
+  providers. No live cloud/model-quality claim or conversational-forget
+  implementation. Updated harness architecture, ADR 0007's historical
+  limitation, server guide, and future-work index.

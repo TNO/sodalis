@@ -35,10 +35,10 @@ it is **not yet a feature-complete replacement** for turn mode.
 | Intended use | Existing conversational desktop assistant, including registered app actions and optional memory. | Read-only household investigation whose next lookup depends on earlier evidence. |
 | Runtime | Sodalis turn orchestration and its LLM provider adapter; no Pi loop. | Pi SDK embedded in the same AI process, controlled by Sodalis lifecycle and tool code; no Pi CLI or shell-script harness. |
 | Reasoning over tools | Generates a structured utterance with an optional desktop action. Action results are not fed back into a continuing model/tool loop. Optional memory recall can trigger a second generation. | Repeated model/tool iterations can discover entities, inspect relationships, and read configured observations before answering. It can also answer without tools. |
-| Available context | Bounded conversation history, optional current app identity and registered semantic action descriptions; consent-governed recalled memory when enabled. No app document contents or DOM. | Bounded conversation history and evidence from the selected read-only home tools: five replay tools or three graph tools. No desktop app context/action registry, DOM, or long-term-memory retrieval. |
+| Available context | Bounded conversation history, optional current app identity and registered semantic action descriptions; consent-governed recalled memory when enabled. No app document contents or DOM. | Bounded history, selected read-only home tools, and optional consent-governed memory retrieval/recall. No desktop app context/action registry or DOM. |
 | Desktop actions | Supported through the trusted action registry. External-effect and destructive actions require exact-action confirmation. | Not supported. Selecting this mode does not grant Pi desktop or device-control authority. |
 | Home data | No Pi home-investigation tools on this path. | The simulated-home selection uses five read-only Home Simulator replay tools. The alternative graph path uses `find_entities`, `inspect_neighborhood`, and `read_external_data`. Missing sources produce explicit unavailable results. |
-| Long-term memory | Optional retrieval and recording under existing consent, health-consent, retention, and deletion policies. | Neither retrieves nor records long-term memory. Enabling the memory subsystem does not connect it to workflow conversations. |
+| Long-term memory | Optional retrieval and recording under existing consent, health-consent, retention, and deletion policies. | Uses the same configured service, permissions, retrieval bounds, and controls; records accepted user inputs and final delivered answers only. |
 | Working history | Short in-memory resident conversation; no automatic persisted conversation transcript. | Short in-memory resident conversation plus a fresh in-memory Pi session per workflow. Tool evidence stays within that workflow; no automatic Pi transcript archive. |
 | Answer format and presentation | Streamed JSON utterance; the desktop progressively captions text, validates affect/gesture/interruptibility, and speaks the completed reply. | SSE lifecycle events and a settled plain-text answer. Intermediate model text and tool narration are not resident answers; no structured affect/gesture output. |
 | New message during work | Cancels/replaces the active turn and starts another, except input handled by the pending-action confirmation flow. | Steers the active workflow. An answer must cover the latest accepted input; if work has already settled, the desktop starts a new workflow. |
@@ -102,6 +102,23 @@ Implementation entry points are
 and the [server turn handler](../../apps/server/src/assistant/app.ts).
 The workflow implementation is mapped below; existing
 [action and memory policy details](#existing-turn-path-and-memory) still apply.
+
+### Pi memory integration
+
+The configured AI entry point binds the existing single-household
+`MemoryService` to Pi workflows. Hosts serving separate authorized residents
+must supply separate service bindings with `memoryForSession`; a request or
+model cannot choose a database. This is not a new identity/authentication
+system. Memory APIs retain their existing deployment/access boundary.
+
+Retrieved blocks are ephemeral provider context, not appended Pi history.
+They and earlier `recall_memory` results are refreshed before each model
+request, so corrected/deleted items and revoked consent are not served from
+a workflow cache. Recall remains bounded and health-filtered. Accepted input
+IDs make recording idempotent; only the final answer is recorded as assistant
+context, never as a fact source. Tool evidence, audit traces and complete Pi
+transcripts are not ingested. Failures are diagnosed, not invented memories.
+Compaction remains disabled. Conversational forgetting remains separate.
 
 ## Components and authority
 

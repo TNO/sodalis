@@ -23,8 +23,8 @@ from those capabilities.
 
 ### Defined simulator-first follow-ups
 
-The four task definitions confirmed on 2026-12-10 scope the next work; they
-are not implemented capabilities:
+The four tasks confirmed on 2026-12-10 sequence this work. Memory integration
+in 0076 is implemented; the other capabilities below remain planned:
 
 - [0076](https://github.com/TNO/sodalis/blob/main/TASKS/0076-preserve-memory-in-harness.md)
   integrates existing permission-governed memory into Pi.

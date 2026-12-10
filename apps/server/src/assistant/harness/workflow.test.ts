@@ -26,6 +26,8 @@ import { createHomeTools } from "./tools.js";
 import { CompanionWorkflows, type WorkflowEvent, type WorkflowLimits } from "./workflow.js";
 import type { CompanionAuditEvent, CompanionAuditSink } from "./audit.js";
 import { loadSimulatorSnapshot } from "./simulatorSnapshot.test-support.js";
+import { Memory, MemoryService, MockEmbedder } from "@sodalis/memory";
+import { fact, ScriptedExtractor, ScriptedGate, ScriptedReconciler } from "@sodalis/memory/testing";
 
 const ROOM = "home/bedroom";
 const SENSOR = "home/temp-sensor";
@@ -106,6 +108,8 @@ afterEach(() => {
 });
 
 async function harness(options: {
+  memory?: MemoryService;
+  memoryForSession?: (sessionId: string) => MemoryService | undefined;
   graph?: HomeGraph;
   simulatorBridge?: HomeSimulatorBridge;
   limits?: Partial<WorkflowLimits>;
@@ -130,15 +134,18 @@ async function harness(options: {
   const sessions: Harness["sessions"] = [];
   const graph = options.graph ?? fakeGraph();
   const workflows = new CompanionWorkflows({
+    ...(options.memory ? { memoryForSession: () => options.memory } : {}),
+    ...(options.memoryForSession ? { memoryForSession: options.memoryForSession } : {}),
     ...(options.limits ? { limits: options.limits } : {}),
     audit,
-    async createSession({ history, budget, observeModelRequest }) {
+    async createSession({ history, budget, observeModelRequest, memory }) {
       const simulator = options.simulatorBridge
         ? { bridge: options.simulatorBridge, simulationTime: await options.simulatorBridge.readClock() }
         : undefined;
       const session = await createCompanionSession({
         model,
         history,
+        ...(memory ? { memory } : {}),
         tools: createHomeTools({
           graph, reader: options.reader ?? reader, budget,
           ...(simulator ? { simulator } : {}),
@@ -176,6 +183,99 @@ async function harness(options: {
       ),
   };
 }
+
+describe("Pi memory at the workflow boundary", () => {
+  it("recalls dated permitted excerpts without leaking another host-bound resident or health data", async () => {
+    const make = async () => {
+      const memory = await Memory.open({ path: ":memory:", embedder: new MockEmbedder() });
+      memory.store.recordConsent("memory", true, "test");
+      const service = new MemoryService({
+        memory, gate: new ScriptedGate(() => ({ worthy: 0 })),
+        extractor: new ScriptedExtractor(() => []), reconciler: new ScriptedReconciler(() => ({ action: "ADD" })),
+        retrieval: { minSimilarity: 0 },
+      });
+      return { memory, service };
+    };
+    const a = await make();
+    const b = await make();
+    a.memory.store.appendTurn({ sessionId: "old", turnId: "x", role: "user", text: "Vakantie in Rome." });
+    await a.memory.addItem({ layer: "L0", subject: "user", text: "Privaat gezondheidsgeheim.", sensitivity: "health" });
+    await b.memory.addItem({ layer: "L0", subject: "user", text: "Ander bewonersgeheim." });
+    const contexts: string[] = [];
+    const h = await harness({
+      memoryForSession: (id) => id === "resident-a" ? a.service : b.service,
+      responses: [
+        fauxAssistantMessage(fauxToolCall("recall_memory", { query: "Rome" })),
+        (context) => {
+          contexts.push(JSON.stringify(context));
+          return fauxAssistantMessage(fauxText("Je was in Rome."));
+        },
+        (context) => {
+          contexts.push(JSON.stringify(context));
+          return fauxAssistantMessage(fauxText("Geen herinnering."));
+        },
+      ],
+    });
+    try {
+      const first = h.start({ sessionId: "resident-a" });
+      if (first.status !== "started") throw new Error("Not started");
+      expect(await first.done).toMatchObject({ type: "answer" });
+      expect(contexts[0]).toContain("Vakantie in Rome");
+      expect(contexts[0]).toContain("transcript");
+      expect(contexts[0]).not.toMatch(/gezondheidsgeheim|bewonersgeheim/);
+      b.memory.store.recordConsent("memory", false, "test");
+      const second = h.start({ sessionId: "resident-b", workflowId: "b" });
+      if (second.status !== "started") throw new Error("Not started");
+      await second.done;
+      expect(contexts[1]).not.toMatch(/Vakantie in Rome|gezondheidsgeheim|bewonersgeheim/);
+      expect(b.memory.store.countTurns()).toBe(0);
+    } finally {
+      await a.service.stop(); await b.service.stop();
+      a.memory.close(); b.memory.close();
+    }
+  });
+
+  it("learns permitted user turns and refreshes injected memory after correction and deletion", async () => {
+    const memory = await Memory.open({ path: ":memory:", embedder: new MockEmbedder() });
+    const extractor = new ScriptedExtractor(({ userTurn }) => userTurn.includes("Delft") ? [fact("Ik woon in Delft.")] : []);
+    const service = new MemoryService({
+      memory, gate: new ScriptedGate(() => ({ worthy: 1 })), extractor,
+      reconciler: new ScriptedReconciler(() => ({ action: "ADD" })),
+      retrieval: { minSimilarity: 0 },
+    });
+    memory.store.recordConsent("memory", true, "test");
+    const contexts: string[] = [];
+    const reply = (context: unknown) => {
+      contexts.push(JSON.stringify(context));
+      return fauxAssistantMessage(fauxText("Overweeg een wandeling."));
+    };
+    const h = await harness({ memory: service, responses: [reply, reply, reply] });
+    try {
+      const first = h.start({ question: "Ik woon in Delft." });
+      if (first.status !== "started") throw new Error("Workflow did not start.");
+      await first.done;
+      await service.drain();
+      expect(memory.store.listTurns().map(({ role }) => role)).toEqual(["user", "assistant"]);
+      expect(memory.store.listItems().map(({ text }) => text)).toEqual(["Ik woon in Delft."]);
+      const id = memory.store.listItems()[0]!.id;
+      await memory.updateItem(id, { text: "Ik woon in Leiden.", reason: "user-correction" });
+      const second = h.start({ question: "Waar woon ik?", workflowId: "w2" });
+      if (second.status !== "started") throw new Error("Workflow did not start.");
+      await second.done;
+      expect(contexts[1]).toContain("Leiden");
+      expect(contexts[1]).not.toContain("Delft");
+      memory.deleteItem(id);
+      const third = h.start({ question: "Waar woon ik?", workflowId: "w3" });
+      if (third.status !== "started") throw new Error("Workflow did not start.");
+      await third.done;
+      expect(contexts[2]).not.toContain("Leiden");
+      await service.drain();
+      expect(extractor.requests.every(({ userTurn }) => !userTurn.includes("wandeling"))).toBe(true);
+      // Reusing the accepted input identity across handoffs does not duplicate L1.
+      expect(memory.store.listTurns().filter(({ role }) => role === "user")).toHaveLength(1);
+    } finally { await service.stop(); memory.close(); }
+  });
+});
 
 function toolResultTexts(context: { messages: readonly unknown[] }): string[] {
   return context.messages
