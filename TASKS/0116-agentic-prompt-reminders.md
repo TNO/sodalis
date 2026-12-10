@@ -1,6 +1,6 @@
 # 0116 Add agentic persistence and grounding reminders to the base prompt
 
-Status: ready
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant
