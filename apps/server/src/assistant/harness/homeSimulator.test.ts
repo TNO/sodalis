@@ -1066,6 +1066,22 @@ describe("Home Simulator assistant tools", () => {
       });
     });
 
+    it("refuses a guessed sensor_uri when more observed sources exist than the feedback lists", async () => {
+      const h = await setup();
+      serveHistory(h, []);
+      const lamps = Array.from({ length: 8 }, (_, i) => reading(`${prefix}lamp-${i}`, `${prefix}room-${i}`, "Power"));
+      h.replies.set("/observations/latest", { body: snapshot([...lamps, reading(`${prefix}stove-power`, `${prefix}stove`, "Power")]) });
+      const result = await call(h.tools, "query_sensor_data", { sensor_uri: "urn:infai:ses:smart-home:home:stove", changes: true });
+      expect(result).toMatchObject({
+        status: "invalid_arguments",
+        suggested: { sensor_uri: `${prefix}stove-power` },
+        source_feedback: { complete: false, filter_observation: "not_observed" },
+      });
+      const { sources } = result.source_feedback as { sources: { sensor_uri: string }[] };
+      expect(sources).toHaveLength(8);
+      expect(sources[0]?.sensor_uri).toBe(`${prefix}stove-power`);
+    });
+
     it("fails explicitly instead of answering from a partial scan beyond eight pages", async () => {
       const h = await setup(END_OF_DAY);
       const events = Array.from({ length: 2_001 }, (_, index) => ({ ...stoveDay()[0]!, sequence: index + 1 }));

@@ -469,13 +469,14 @@ ranked by similarity to the supplied identifiers, and `complete: false`
 indicates a partial list. The list covers only observations visible at the
 replay clock, not the home sensor inventory.
 
-When that feedback is `complete` and `not_observed`, the requested
+When that feedback is `not_observed`, the requested
 `sensor_uri` or `property` is treated as a guessed identifier rather than
-empty data: history, `latest`, `changes` and `summary` lookups return
+empty data, even when the list holds only the eight most similar sources:
+history, `latest`, `changes` and `summary` lookups return
 `invalid_arguments` with the bounded `source_feedback`. The reason says this
 is a wrong identifier, not missing data, and asks for a retry with an exact
 `sensor_uri` and `property` from the listed sources. It does not prove the home
-lacks such a device. An observed filter with an empty window, or incomplete
+lacks such a device. An observed filter with an empty window, or `unknown`
 feedback, stays `no_data`.
 
 When the Home Simulator rejects a `get_context` `entity_uri` as not present,
@@ -500,8 +501,8 @@ the ordinary listing by `offset` and `next_offset`. If the first listing page
 cannot be read, the original refusal is returned unchanged; other refusals,
 entity reads and listings are unchanged.
 
-Both rejections include `suggested` only for a single clear best match from
-complete feedback. On a tie, ask the resident or check each candidate rather
+Both rejections include `suggested` only for a single clear best match (for
+`get_context`, from a complete listing). On a tie, ask the resident or check each candidate rather
 than choosing one automatically. The adapter never runs a corrected call on
 the companion's behalf.
 
