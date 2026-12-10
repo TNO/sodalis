@@ -121,8 +121,8 @@ code or account access.
 - [ ] [0072 Complete a mock-only read-only email journey](0072-complete-read-only-email-journey.md) *(needs 0071; generic list/content/unread operations; in progress; real providers deferred)*
 - [x] [0073 Decide future read-only calendar access](0073-decide-read-only-calendar-access.md)
 - [ ] [0074 Complete a mock-only read-only calendar journey](0074-complete-read-only-calendar-journey.md) *(needs 0073; no calendar runtime yet; real providers deferred)*
-- [ ] [0075 Decide harness memory, recall, and context ownership](0075-decide-harness-memory-and-context.md)
-- [ ] [0076 Preserve consent-governed memory and recall in the harness](0076-preserve-memory-in-harness.md) *(needs 0075; refine after decision)*
+- [x] [0075 Decide harness memory, recall, and context ownership](0075-decide-harness-memory-and-context.md) *(cancelled - superseded by the confirmed 0076 definition)*
+- [ ] [0076 Integrate existing memory into the Pi harness](0076-preserve-memory-in-harness.md) *(independent; see the reactive companion sequence below)*
 - [ ] [0077 Preserve confirmed desktop actions through the harness](0077-preserve-confirmed-actions-in-harness.md)
 - [ ] [0078 Verify and complete harness steering/interruption behavior](0078-verify-harness-steering.md) *(needs 0070; low priority)*
 - [ ] [0079 Retire turn mode and support one harness execution path](0079-converge-on-harness-execution-path.md) *(needs 0070, 0076, 0077, 0078; not 0067)*
@@ -131,6 +131,18 @@ code or account access.
 - [ ] [0082 Decide resident-visible progress and evidence](0082-decide-resident-progress-and-evidence.md) *(low-priority decision)*
 - [ ] [0083 Evaluate harness latency and execution budgets](0083-evaluate-harness-latency.md) *(needs 0070; low priority)*
 - [ ] [0084 Gate future real-provider account access](0084-gating-future-real-provider-access.md) *(readiness only; does not authorize implementation or account access)*
+
+## Reactive companion sessions and household context
+
+User-confirmed task definitions dated 2026-12-10, not implemented behavior.
+0076 above and 0119 can start independently. 0119 deliberately precedes
+lower-numbered 0118; 0120 then adds rule-triggered notification sessions.
+The four-task scope is 0076, 0118, 0119, and 0120, without duplicating 0076's
+index entry. Broader durable-run and hands-free tasks remain separate.
+
+- [ ] [0118 Coordinate foreground and side sessions](0118-session-coordination.md) *(needs 0119; safe pause, one execution/voice owner, in-process resume)*
+- [ ] [0119 Build fresh household session context](0119-household-session-context.md) *(independent; complete available synthetic profiles/current state, simulator-first)*
+- [ ] [0120 Add reactive household rules and durable triggers](0120-reactive-household-rules.md) *(needs 0118, 0119; persistent deadlines, notification-only, no automatic listening)*
 
 ## Long-term memory and future scale
 
@@ -204,8 +216,8 @@ These are historical tasks, not ready-to-run backlog or completed features:
 | --- | --- |
 | [0085 Activation controller and listening state](0085-activation-controller-and-listening-state.md) | Deferred; current UI unchanged |
 | [0086 Wake word, enrolment and Activation settings](0086-wake-word-enrolment-and-activation-settings.md) | Cancelled; do not implement or ship |
-| [0087 External trigger push channel](0087-external-trigger-push-channel.md) | Deferred; re-scope around a physical button without assuming this transport |
-| [0088 Avatar-initiated prompt scheduler](0088-avatar-prompt-scheduler.md) | Deferred |
+| [0087 External trigger push channel](0087-external-trigger-push-channel.md) | Deferred; physical-button transport remains separate from 0120 rule events |
+| [0088 Avatar-initiated prompt scheduler](0088-avatar-prompt-scheduler.md) | Deferred; 0120 separately defines bounded notification-only rules, not hands-free activation |
 | [0089 Spoken activation acknowledgment](0089-spoken-activation-acknowledgment.md) | Deferred |
 | [0090 Hands-free privacy review](0090-privacy-review-before-hands-free-rollout.md) | Superseded; no human privacy approval claimed |
 | [0091 Hands-free activation spec](0091-hands-free-activation-spec.md) | Superseded; original requirements archived |

@@ -1,9 +1,19 @@
 # 0075 Decide harness memory, recall, and context ownership
 
-Status: open
+Status: cancelled
 Priority: medium
 Subsystem: assistant
 Depends on: none
+
+## Disposition
+
+Superseded on 2026-12-10 by the user-confirmed definition of
+[0076](0076-preserve-memory-in-harness.md). The agreed integration reuses
+existing memory permissions and interfaces; it does not introduce a second
+store or make Pi context/audit logs durable memory. Household startup context
+is defined separately in [0119](0119-household-session-context.md).
+The original decision criteria below are retained as history, not a blocking
+prerequisite or a claim that integration is implemented.
 
 ## Context
 
@@ -35,3 +45,11 @@ assistant memory.
 
 The existing memory system is the source to reuse; this task does not request
 a second memory store or a rewrite of completed memory work.
+
+## Agent Notes
+
+- 2026-12-10: User confirmed folding this decision into the actionable
+  definition in `TASKS/0076-preserve-memory-in-harness.md`; cancelled rather
+  than marked done because no implementation or architecture verification
+  occurred. `TASKS/0119-household-session-context.md` owns startup profiles
+  and household snapshots, distinct from consent-governed retrieved memory.

@@ -16,6 +16,13 @@ cancelled wake-word task is no longer a dependency to implement. Any future
 prompt effort needs its own scope and privacy/safety review. The original
 task below is historical, not authorization to change the current UI.
 
+On 2026-12-10 the user approved the bounded future task
+[0120](0120-reactive-household-rules.md): deterministic household rules may
+request notification-only sessions through 0118, without automatically
+opening the microphone. This separate definition supplies the new scope;
+it does not revive this historical scheduler, listening windows, or
+wake-word/settings dependencies. The broader task here remains deferred.
+
 ## Context
 
 The [interaction-modes evaluation](../docs/evaluations/interaction-modes.md) and
@@ -58,3 +65,9 @@ effort.
 Decision: T09. Inferred-intent prompts need a real presence signal and a trial
 period at or below 0.25 false activations per waking hour first; they have no
 task (see the evaluation's open items).
+
+## Agent Notes
+
+- 2026-12-10: Linked `TASKS/0120-reactive-household-rules.md`, the separately
+  confirmed notification-only rule scope. Historical activation criteria
+  remain archived, not current acceptance for the new task.
