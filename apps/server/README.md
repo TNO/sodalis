@@ -223,6 +223,17 @@ real email.
 
 ## Companion workflow (Pi harness)
 
+Main sessions may request a separate user-directed side session through
+`start_side_session`. SSE `session`/`side_result` events are nonterminal; the
+desktop waits for side-result speech to end, then posts
+`/api/assistant/workflows/:workflowId/resume` with `{sessionId}`. A wrong or
+stale side ID returns 409. Stop during a side task posts
+`/api/assistant/workflows/:workflowId/side/cancel`; abort must settle before
+the main session can resume. These routes do not execute or confirm Home
+actions. The configured avatar has one executing workflow; original model/
+tool/steering/timeout budgets apply across all handoffs. Broader action
+support remains in 0077.
+
 With the Home Simulator configured, startup context includes full available
 synthetic resident/entity properties, room/sensor IDs, current observed
 readings, the replay clock, today's agenda and weather. Missing/partial sources

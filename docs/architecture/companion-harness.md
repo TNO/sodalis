@@ -155,6 +155,41 @@ timestamps. Sodalis already requests supported `get_context`, `get_agenda`,
 owned tools, infer absent fields, or claim fixture-only fields exist in a live
 dataset. There is no real calendar/account connector in this work.
 
+### Foreground and side-session coordination (0118)
+
+The host exposes `start_side_session` only to a user-directed main session.
+The model may propose an explicitly requested distinct side task, not new
+permissions. The main Pi session is retained in process and paused only after
+its run settles, with no tool still executing. The side session has a separate
+identity and empty history; only its attributable outcome is handed back.
+There is a four-side-session ceiling within the existing overall workflow
+budgets. The configured single-avatar runtime executes one workflow at a time.
+
+The SSE stream now also carries nonterminal `session` lifecycle events and
+`side_result`. The desktop speaks the side result, then acknowledges
+`POST /api/assistant/workflows/:workflowId/resume` with that side's `sessionId`.
+Only the matching completed side session can release the main session.
+The main addendum is refreshed before continuation, replacing old context.
+Resident input arriving during handoff is queued rather than lost.
+Steering into an executing side session remains isolated from the paused main.
+
+Stop while a side task runs calls its dedicated cancellation route; the host
+waits for abort acknowledgement before reporting cancellation and returning
+focus. Whole-workflow cancellation/disconnect releases both sessions.
+There is no conversation restart recovery or automatic action retry.
+Host timeouts still bound the complete workflow, including acknowledgement.
+Existing action confirmations are unchanged: Pi still has no registered
+desktop actuator/confirmation capability, so a curtain request must report
+that limitation rather than claim control. That bridge remains task 0077.
+
+The coordinator also accepts bounded, deduplicated host-only notification
+requests. They wait for workflow/presentation availability, revalidate before
+starting, and can supply a final pre-delivery guard. Synthetic notification
+prompts are not recorded as resident statements and cannot spawn side tasks.
+0120 owns rule timing, persistence and wiring those requests to avatar
+availability; the queue itself does not invent an event source or listening
+window. No Pi transcript archive is introduced.
+
 ## Components and authority
 
 ```mermaid

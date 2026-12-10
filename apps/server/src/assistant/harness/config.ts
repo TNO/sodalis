@@ -64,8 +64,9 @@ export async function createCompanionHarnessFromEnv(
   }
   return new CompanionWorkflows({
     ...options,
+    maxConcurrentWorkflows: 1,
     ...(auditEnabled ? { audit: new FileCompanionAuditWriter() } : {}),
-    createSession: async ({ history, budget, observeModelRequest, memory }) => {
+    createSession: async ({ history, budget, observeModelRequest, memory, requestSideSession }) => {
       const snapshot = bridge ? await buildSimulatorHouseholdContext(bridge) : undefined;
       let simulationTime = snapshot?.clock?.now;
       const simulator = bridge ? {
@@ -86,6 +87,7 @@ export async function createCompanionHarnessFromEnv(
         Buffer.byteLength(JSON.stringify({ history, tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) })) - 16_384;
       return createCompanionSession({
         model,
+        ...(requestSideSession ? { requestSideSession } : {}),
         ...(memory ? { memory } : {}),
         history,
         tools,

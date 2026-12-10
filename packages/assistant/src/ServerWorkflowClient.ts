@@ -5,6 +5,8 @@ type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Respo
 /** Lifecycle events of one server-side companion workflow. */
 export type CompanionWorkflowEvent =
   | { readonly type: "started"; readonly workflowId: string; readonly sequence: number }
+  | { readonly type: "session"; readonly workflowId: string; readonly sequence: number; readonly sessionId: string; readonly state: "paused" | "running" }
+  | { readonly type: "side_result"; readonly workflowId: string; readonly sequence: number; readonly sessionId: string; readonly inputId: string; readonly outcome: "answer" | "failed" | "cancelled"; readonly text: string }
   | { readonly type: "answer"; readonly workflowId: string; readonly sequence: number; readonly inputId: string; readonly text: string }
   | { readonly type: "failed"; readonly workflowId: string; readonly sequence: number; readonly code: string; readonly residentMessage: string }
   | { readonly type: "cancelled"; readonly workflowId: string; readonly sequence: number };
@@ -23,6 +25,8 @@ export interface CompanionWorkflowClient {
   start(request: CompanionWorkflowStartRequest): AsyncIterable<CompanionWorkflowEvent>;
   steer(request: { readonly workflowId: string; readonly inputId: string; readonly text: string }): Promise<CompanionSteerResult>;
   cancel(workflowId: string): Promise<void>;
+  resume(workflowId: string, sessionId: string): Promise<void>;
+  cancelSide(workflowId: string, sessionId: string): Promise<void>;
 }
 
 export interface ServerWorkflowClientOptions {
@@ -44,6 +48,14 @@ function decodeEvent(json: string, workflowId: string, expectedSequence: number)
   const base = { workflowId, sequence: expectedSequence };
   if (value.type === "started") return { type: "started", ...base };
   if (value.type === "cancelled") return { type: "cancelled", ...base };
+  if (value.type === "session" && typeof value.sessionId === "string" && (value.state === "paused" || value.state === "running")) {
+    return { type: "session", ...base, sessionId: value.sessionId, state: value.state };
+  }
+  if (value.type === "side_result" && typeof value.sessionId === "string" && typeof value.inputId === "string" &&
+      (value.outcome === "answer" || value.outcome === "failed" || value.outcome === "cancelled") &&
+      typeof value.text === "string" && value.text.trim() && value.text.length <= MAX_TEXT) {
+    return { type: "side_result", ...base, sessionId: value.sessionId, inputId: value.inputId, outcome: value.outcome, text: value.text };
+  }
   if (
     value.type === "answer" &&
     typeof value.inputId === "string" &&
@@ -131,7 +143,7 @@ export class ServerWorkflowClient implements CompanionWorkflowClient {
           if (data) {
             const event = decodeEvent(data, request.workflowId, sequence++);
             yield event;
-            if (event.type !== "started") return;
+            if (event.type === "answer" || event.type === "failed" || event.type === "cancelled") return;
           }
           delimiter = buffer.search(/\r?\n\r?\n/);
         }
@@ -163,6 +175,22 @@ export class ServerWorkflowClient implements CompanionWorkflowClient {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
+    });
+    if (!response.ok && response.status !== 409) throw await serverError(response);
+  }
+
+  async resume(workflowId: string, sessionId: string): Promise<void> {
+    const response = await this.fetcher(`${this.endpoint}/${encodeURIComponent(workflowId)}/resume`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId }),
+    });
+    if (!response.ok) throw await serverError(response);
+    const result: unknown = await response.json();
+    if (!isRecord(result) || result.status !== "accepted") throw new Error("Invalid resume acknowledgement.");
+  }
+
+  async cancelSide(workflowId: string, sessionId: string): Promise<void> {
+    const response = await this.fetcher(`${this.endpoint}/${encodeURIComponent(workflowId)}/side/cancel`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId }),
     });
     if (!response.ok && response.status !== 409) throw await serverError(response);
   }

@@ -109,6 +109,7 @@ afterEach(() => {
 
 async function harness(options: {
   memory?: MemoryService;
+  context?: () => string;
   memoryForSession?: (sessionId: string) => MemoryService | undefined;
   graph?: HomeGraph;
   simulatorBridge?: HomeSimulatorBridge;
@@ -138,7 +139,7 @@ async function harness(options: {
     ...(options.memoryForSession ? { memoryForSession: options.memoryForSession } : {}),
     ...(options.limits ? { limits: options.limits } : {}),
     audit,
-    async createSession({ history, budget, observeModelRequest, memory }) {
+    async createSession({ history, budget, observeModelRequest, memory, requestSideSession }) {
       const simulator = options.simulatorBridge
         ? { bridge: options.simulatorBridge, simulationTime: await options.simulatorBridge.readClock() }
         : undefined;
@@ -146,6 +147,8 @@ async function harness(options: {
         model,
         history,
         ...(memory ? { memory } : {}),
+        ...(requestSideSession ? { requestSideSession } : {}),
+        ...(options.context ? { appendSystemPrompt: [options.context()], refreshContext: async () => options.context!() } : {}),
         tools: createHomeTools({
           graph, reader: options.reader ?? reader, budget,
           ...(simulator ? { simulator } : {}),
@@ -194,6 +197,7 @@ describe("Pi memory at the workflow boundary", () => {
         extractor: new ScriptedExtractor(() => []), reconciler: new ScriptedReconciler(() => ({ action: "ADD" })),
         retrieval: { minSimilarity: 0 },
       });
+
       return { memory, service };
     };
     const a = await make();
@@ -274,6 +278,122 @@ describe("Pi memory at the workflow boundary", () => {
       // Reusing the accepted input identity across handoffs does not duplicate L1.
       expect(memory.store.listTurns().filter(({ role }) => role === "user")).toHaveLength(1);
     } finally { await service.stop(); memory.close(); }
+  });
+});
+
+describe("foreground and side sessions", () => {
+  it("isolates a short side session, waits for speech acknowledgement, then resumes the preserved main session", async () => {
+    let mainContext = "";
+    let house = "old-household-snapshot";
+    const h = await harness({ context: () => house, responses: [
+      fauxAssistantMessage(fauxToolCall("start_side_session", { purpose: "Close the curtains requested by the resident." })),
+      fauxAssistantMessage(fauxText("Waiting for the side task.")),
+      (context) => {
+        expect(JSON.stringify(context)).not.toContain("Hoe warm was het gisteren");
+        house = "refreshed-household-snapshot";
+        return fauxAssistantMessage(fauxText("Curtain control is unavailable."));
+      },
+      (context) => {
+        mainContext = JSON.stringify(context);
+        return fauxAssistantMessage(fauxText("Continuing the mail task."));
+      },
+    ] });
+    const result = h.start({ question: "Process my mail; also close the curtains." });
+    if (result.status !== "started") throw new Error("Not started");
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === "side_result")).toBe(true));
+    const side = h.events.find((event) => event.type === "side_result")!;
+    if (side.type !== "side_result") throw new Error("No side result");
+    expect(h.sessions).toHaveLength(2);
+    expect(h.workflows.activeCount).toBe(1);
+    expect(h.workflows.resume("workflow-1", "wrong-side")).toBe("conflict");
+    expect(h.workflows.steer("workflow-1", "input-2", "Use inbox only.")).toBe("accepted");
+    expect(h.workflows.resume("workflow-1", side.sessionId)).toBe("accepted");
+    expect(await result.done).toMatchObject({ type: "answer", text: "Continuing the mail task." });
+    expect(mainContext).toContain("Hoe warm was het gisteren");
+    expect(mainContext).toContain("Curtain control is unavailable");
+    expect(mainContext).toContain("refreshed-household-snapshot");
+    expect(mainContext).not.toContain("old-household-snapshot");
+    expect(mainContext).toContain("Use inbox only.");
+    expect(h.events.filter((event) => event.type === "answer")).toHaveLength(1);
+    expect(h.workflows.activeCount).toBe(0);
+  });
+});
+
+describe("queued notification sessions", () => {
+  it("rejects duplicate handoffs and retains the main session when the side produces no answer", async () => {
+    const h = await harness({ responses: [
+      fauxAssistantMessage([
+        fauxToolCall("start_side_session", { purpose: "Find the curtain control." }),
+        fauxToolCall("start_side_session", { purpose: "Find the curtain control." }),
+      ]),
+      (context) => {
+        expect(toolResultTexts(context).join("\n")).toContain('"status":"conflict"');
+        return fauxAssistantMessage(fauxText("Waiting."));
+      },
+      fauxAssistantMessage(fauxText("")),
+      fauxAssistantMessage(fauxText("Continuing mail.")),
+    ] });
+    const result = h.start();
+    if (result.status !== "started") throw new Error("Not started");
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === "side_result")).toBe(true));
+    const side = h.events.find((event) => event.type === "side_result");
+    if (side?.type !== "side_result") throw new Error("Missing side result");
+    expect(side.outcome).toBe("failed");
+    expect(h.workflows.resume("workflow-1", side.sessionId)).toBe("accepted");
+    expect(await result.done).toMatchObject({ type: "answer", text: "Continuing mail." });
+    expect(h.sessions).toHaveLength(2);
+  });
+
+  it("cancels a side task only after its in-flight tool acknowledges abort, preserving the main task", async () => {
+    const lookup = deferred();
+    const began = deferred();
+    const h = await harness({
+      graph: fakeGraph({ findEntities: async () => {
+        began.resolve();
+        await lookup.promise;
+        return { status: "not_found" };
+      } }),
+      responses: [
+        fauxAssistantMessage(fauxToolCall("start_side_session", { purpose: "Find the curtain control." })),
+        fauxAssistantMessage(fauxText("Waiting.")),
+        fauxAssistantMessage(fauxToolCall("find_entities", { query: "curtain" })),
+        fauxAssistantMessage(fauxText("Continuing mail.")),
+      ],
+    });
+    const result = h.start({ question: "Process mail and close the curtains." });
+    if (result.status !== "started") throw new Error("Not started");
+    await began.promise;
+    const running = h.events.find((event) => event.type === "session" && event.state === "running");
+    if (running?.type !== "session") throw new Error("No side identity");
+    const cancelling = h.workflows.cancelSide("workflow-1", running.sessionId);
+    await Promise.resolve();
+    expect(h.events.some((event) => event.type === "side_result")).toBe(false);
+    lookup.resolve();
+    expect(await cancelling).toBe("cancelled");
+    expect(h.events.find((event) => event.type === "side_result")).toMatchObject({ outcome: "cancelled" });
+    expect(h.workflows.resume("workflow-1", running.sessionId)).toBe("accepted");
+    expect(await result.done).toMatchObject({ type: "answer", text: "Continuing mail." });
+  });
+
+  it("waits for presentation availability and suppresses a trigger invalidated during generation", async () => {
+    let valid = true;
+    const events: WorkflowEvent[] = [];
+    const h = await harness({ responses: [() => {
+      valid = false;
+      return fauxAssistantMessage(fauxText("The fridge is open."));
+    }] });
+    h.workflows.setPresentationBlocked(true);
+    const queued = h.workflows.enqueueNotification({
+      sessionId: "notification", workflowId: "fridge", inputId: "trigger",
+      messages: [{ role: "user", content: "Explain the fridge reminder." }],
+    }, async () => valid, {
+      onEvent: (event) => events.push(event), beforeDelivery: async () => valid,
+    });
+    if (queued.status !== "queued") throw new Error("Not queued");
+    expect(h.sessions).toHaveLength(0);
+    h.workflows.setPresentationBlocked(false);
+    expect(await queued.done).toMatchObject({ type: "cancelled" });
+    expect(events.map(({ type }) => type)).toEqual(["started", "cancelled"]);
   });
 });
 
@@ -646,7 +766,7 @@ describe("companion workflow", () => {
       expect(await started(h.start())).toMatchObject({ type: "answer" });
       const request = h.auditEvents.find((event) => event.event === "model.request.context")!;
       expect(request.offeredTools).toEqual([
-        "query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda",
+        "query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda", "start_side_session",
       ].map((name) => expect.objectContaining({ name })));
       expect(request.effectiveSystemPrompt).toContain("The Home Simulator replay is read-only");
       expect(request.effectiveSystemPrompt).toContain("dialogue cannot change the simulated home");

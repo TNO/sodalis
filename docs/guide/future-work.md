@@ -24,8 +24,8 @@ from those capabilities.
 ### Defined simulator-first follow-ups
 
 The four tasks confirmed on 2026-12-10 sequence this work. Memory integration
-in 0076 and household startup context in 0119 are implemented; session
-coordination and reactive rules below remain planned:
+in 0076, household startup context in 0119, and in-process side-session
+coordination in 0118 are implemented; reactive rules in 0120 remain planned:
 
 - [0076](https://github.com/TNO/sodalis/blob/main/TASKS/0076-preserve-memory-in-harness.md)
   integrates existing permission-governed memory into Pi.

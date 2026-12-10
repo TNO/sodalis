@@ -70,7 +70,7 @@ export function registerWorkflowRoutes(
     const send = (event: WorkflowEvent) => {
       if (closed) return;
       controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-      if (event.type !== "started") {
+      if (event.type === "answer" || event.type === "failed" || event.type === "cancelled") {
         closed = true;
         controller.close();
         requestSignal.removeEventListener("abort", onRequestAbort);
@@ -124,6 +124,24 @@ export function registerWorkflowRoutes(
     const workflowId = context.req.param("workflowId");
     if (!isId(workflowId)) return errorResponse(context, "Cancel request is invalid.", 400);
     const status = workflows.cancel(workflowId);
+    return context.json({ status }, status === "cancelled" ? 200 : 409);
+  });
+
+  app.post("/api/assistant/workflows/:workflowId/resume", async (context) => {
+    const workflowId = context.req.param("workflowId");
+    const payload = await readJsonObject(context);
+    if (payload instanceof Response) return payload;
+    if (!isId(workflowId) || !isId(payload.sessionId)) return errorResponse(context, "Resume request is invalid.", 400);
+    const status = workflows.resume(workflowId, payload.sessionId);
+    return context.json({ status }, status === "accepted" ? 202 : 409);
+  });
+
+  app.post("/api/assistant/workflows/:workflowId/side/cancel", async (context) => {
+    const workflowId = context.req.param("workflowId");
+    const payload = await readJsonObject(context);
+    if (payload instanceof Response) return payload;
+    if (!isId(workflowId) || !isId(payload.sessionId)) return errorResponse(context, "Side cancellation request is invalid.", 400);
+    const status = await workflows.cancelSide(workflowId, payload.sessionId);
     return context.json({ status }, status === "cancelled" ? 200 : 409);
   });
 }

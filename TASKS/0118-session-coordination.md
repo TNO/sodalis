@@ -1,6 +1,6 @@
 # 0118 Coordinate foreground and side sessions
 
-Status: open
+Status: done
 Priority: medium
 Subsystem: assistant
 Depends on: 0119
@@ -13,9 +13,9 @@ separate short-lived session. Preserve the mail session, safely pause it,
 complete/report the curtains outcome, then resume mail with fresh household
 context. Ending execution is not deletion of its history or result.
 
-The current Pi workflow creates a temporary in-memory session and disposes
-it after the workflow. Session coordination is planned work, not an existing
-capability. This is a bounded slice of the broader questions in
+The original Pi workflow created one temporary in-memory session. The
+implemented coordinator now preserves it across bounded side sessions.
+This is a bounded slice of the broader questions in
 [0081](0081-decide-longer-lived-work.md), not durable conversation recovery.
 
 ## Acceptance Criteria
@@ -88,3 +88,13 @@ capability. This is a bounded slice of the broader questions in
 - 2026-12-10: Definition confirmed by the user; implementation not started.
   Pause/resume means in-process preservation, not durable LLM runs.
   Dependencies intentionally place 0119 before this lower-numbered task.
+- 2026-12-10: Implemented in `harness/workflow.ts`, `sessionTools.ts`, routes
+  and `WorkflowConversation.ts`. A settled parent stays in memory; isolated
+  side outcomes are spoken before an identity-checked resume with fresh
+  context. Stop waits for side-tool abort acknowledgement. Failed/duplicate
+  handoffs, queued resident input, cleanup, SSE lifecycle and speech gating
+  have local behavior coverage. Notification queue and final guard are
+  host-only seams for 0120. Existing Pi actuator/confirmation support is
+  absent (0077), so curtain control remains explicitly unavailable; no
+  confirmation authority is transferred or simulated. Required workspace
+  test/typecheck/build and documentation build passed with mock providers.

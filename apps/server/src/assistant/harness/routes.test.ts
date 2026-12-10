@@ -380,7 +380,7 @@ describe("companion harness configuration", () => {
       expect(body.model).toBe("local-model");
       expect(body.messages[0]).toMatchObject({ role: "system" });
       expect(String(body.messages[0]!.content)).toContain("You are Sodalis, a companion");
-      expect(body.tools?.map((tool) => tool.function.name)).toEqual(expectedTools);
+      expect(body.tools?.map((tool) => tool.function.name)).toEqual([...expectedTools, "start_side_session"]);
     } finally {
       server.close();
     }

@@ -36,6 +36,7 @@ interface ActiveWorkflow {
   readonly pendingInputIds: Set<string>;
   terminal: boolean;
   cancelled: boolean;
+  sideSessionId?: string;
 }
 
 const MAX_MESSAGE_LENGTH = 12_000;
@@ -64,6 +65,8 @@ export class WorkflowConversationOrchestrator {
   private active: ActiveWorkflow | undefined;
   private speech: { readonly id: string; readonly abort: AbortController } | undefined;
   private heldAnswer: string | undefined;
+  private sideContinuation: { active: ActiveWorkflow; sessionId: string; text: string; spoken: boolean } | undefined;
+  private advancingSide = false;
   private utterancePending = false;
   private submissions = 0;
   private snapshot: ConversationSnapshot;
@@ -118,11 +121,20 @@ export class WorkflowConversationOrchestrator {
   }
 
   /** Explicit task cancellation. */
-  cancelTurn(): void {
+  cancelTurn(all = false): void {
     this.stopSpeech();
     this.heldAnswer = undefined;
     const active = this.active;
     if (active && !active.terminal) {
+      if (!all && this.sideContinuation) {
+        void this.continueAfterSide();
+        return;
+      }
+      if (!all && active.sideSessionId) {
+        void this.client.cancelSide(active.id, active.sideSessionId).catch((error: unknown) => this.reportError(error));
+        return;
+      }
+      this.sideContinuation = undefined;
       active.cancelled = true;
       active.terminal = true;
       void this.client.cancel(active.id).catch((error: unknown) => console.error("Cancelling the workflow failed:", error));
@@ -132,7 +144,7 @@ export class WorkflowConversationOrchestrator {
   }
 
   reportError(error: unknown): void {
-    this.cancelTurn();
+    this.cancelTurn(true);
     this.update({ state: "error", error: message(error) });
   }
 
@@ -206,7 +218,7 @@ export class WorkflowConversationOrchestrator {
 
   private startWorkflow(userText: string): void {
     const previous = this.active;
-    if (previous && !previous.terminal) this.cancelTurn();
+    if (previous && !previous.terminal) this.cancelTurn(true);
     const workflowId = this.createId("workflow");
     const inputId = this.createId("input");
     this.appendHistory({ role: "user", content: userText });
@@ -242,6 +254,16 @@ export class WorkflowConversationOrchestrator {
       })) {
         if (active.cancelled || this.active !== active) return;
         if (event.type === "started") continue;
+        if (event.type === "session") {
+          if (event.state === "running") active.sideSessionId = event.sessionId === this.sessionId ? undefined : event.sessionId;
+          continue;
+        }
+        if (event.type === "side_result") {
+          this.appendHistory({ role: "assistant", content: event.text });
+          this.sideContinuation = { active, sessionId: event.sessionId, text: event.text, spoken: false };
+          void this.continueAfterSide();
+          continue;
+        }
         active.terminal = true;
         if (event.type === "cancelled") {
           this.update({ state: "interrupted" });
@@ -279,6 +301,26 @@ export class WorkflowConversationOrchestrator {
     const text = this.heldAnswer;
     this.heldAnswer = undefined;
     if (text !== undefined && this.submissions === 0) void this.speak(text);
+    void this.continueAfterSide();
+  }
+
+  private async continueAfterSide(): Promise<void> {
+    const side = this.sideContinuation;
+    if (!side || this.advancingSide || this.utterancePending || this.submissions > 0) return;
+    this.advancingSide = true;
+    try {
+      if (!side.spoken) {
+        side.spoken = true;
+        await this.speak(side.text);
+      }
+      if (this.sideContinuation !== side || side.active.cancelled || this.active !== side.active ||
+          this.utterancePending || this.submissions > 0) return;
+      await this.client.resume(side.active.id, side.sessionId);
+      if (this.sideContinuation === side) this.sideContinuation = undefined;
+    } catch (error) {
+      console.error("Resuming the main conversation failed:", error);
+      this.reportError(error);
+    } finally { this.advancingSide = false; }
   }
 
   private async speak(text: string): Promise<void> {

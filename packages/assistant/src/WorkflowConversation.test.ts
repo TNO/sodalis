@@ -27,6 +27,11 @@ class FakeWorkflow {
     this.push({ type: "cancelled", workflowId: this.request.workflowId, sequence: ++this.sequence });
   }
 
+  sideResult(text: string) {
+    this.push({ type: "side_result", workflowId: this.request.workflowId, sequence: ++this.sequence,
+      sessionId: "side-1", inputId: this.request.inputId, outcome: "answer", text });
+  }
+
   private push(event: CompanionWorkflowEvent) {
     this.events.push(event);
     this.wake?.();
@@ -38,7 +43,7 @@ class FakeWorkflow {
       while (index < this.events.length) {
         const event = this.events[index++]!;
         yield event;
-        if (event.type !== "started") return;
+        if (event.type === "answer" || event.type === "failed" || event.type === "cancelled") return;
       }
       if (this.request.signal.aborted) throw this.request.signal.reason;
       await new Promise<void>((resolve) => {
@@ -60,6 +65,8 @@ function setup(steerResults: CompanionSteerResult[] = []) {
     },
     steer,
     cancel: vi.fn(async () => {}),
+    resume: vi.fn(async () => {}),
+    cancelSide: vi.fn(async () => {}),
   };
   const spoken: string[] = [];
   const audioOutput: ConversationAudioOutput = {
@@ -86,6 +93,20 @@ function contents(messages: readonly ConversationMessage[]) {
 }
 
 describe("workflow conversation", () => {
+  it("acknowledges a side session only after its speech ends, without ending the foreground workflow", async () => {
+    const { conversation, workflows, client, audioOutput } = setup();
+    let finishSpeech!: () => void;
+    vi.mocked(audioOutput.speak).mockImplementationOnce(() => new Promise<void>((resolve) => { finishSpeech = resolve; }));
+    await conversation.submitUserMessage("Help with mail, then close the curtains.");
+    workflows[0]!.sideResult("Curtain control is unavailable.");
+    await vi.waitFor(() => expect(audioOutput.speak).toHaveBeenCalledOnce());
+    expect(client.resume).not.toHaveBeenCalled();
+    finishSpeech();
+    await vi.waitFor(() => expect(client.resume).toHaveBeenCalledWith(workflows[0]!.request.workflowId, "side-1"));
+    workflows[0]!.answer("Continuing mail.");
+    await vi.waitFor(() => expect(audioOutput.speak).toHaveBeenCalledTimes(2));
+  });
+
   it("starts a workflow, speaks the answer and carries history into the next workflow", async () => {
     const { conversation, workflows, spoken } = setup();
     await conversation.submitUserMessage("Hoe warm is het?");
