@@ -1,6 +1,6 @@
 # 0112 Spec: Home catalogue and grounded identifiers
 
-Status: ready
+Status: done
 Type: spec
 Triage: ready-for-agent
 Priority: high

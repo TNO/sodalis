@@ -1,6 +1,6 @@
 # Home Simulator tool-use tuning
 
-- Status: rewritten scenario (2026-12-09): confirmation baseline 33/45, candidate 0108–0110 37/45, candidate 0108–0111 37/45 (residents now found 3/3, but a new whole-home presence claim); recent-stove fails in all; earlier scenario: event-first index 8/10, expanded set 9/12
+- Status: rewritten scenario (2026-12-09/10): confirmation baseline 33/45, candidate 0108–0110 37/45, candidate 0108–0111 37/45 (residents now found 3/3, but a new whole-home presence claim), 0112 home catalogue 38/45 (all identifiers grounded, 98 calls; recent-stove 2/3, weather 1/3); earlier scenario: event-first index 8/10, expanded set 9/12
 - Date: 2026-11-25
 - Spec: [0098](../../TASKS/0098-home-simulator-harness-tuning-spec.md)
 - Execution: [0099](../../TASKS/0099-home-simulator-first-tuning-cycle.md)
@@ -957,6 +957,96 @@ Two follow-up interventions are possible, each to be decided separately:
   sources alongside a single-room `latest` reading.
 - **Partial raw history for recent-stove:** unchanged since the previous
   confirmation.
+
+### Confirmation: home catalogue and grounded identifiers (0112)
+
+[Spec 0112](../../TASKS/0112-home-catalogue-and-grounded-identifiers-spec.md)
+(tickets 0113–0116) adds four changes:
+
+- a host-built home catalogue in the replay addendum;
+- similarity-ranked rejections with a single-best `suggested` retry;
+- a `query_ontology` vocabulary check;
+- persistence and grounding reminders in the base prompt.
+
+[0117](../../TASKS/0117-measure-home-catalogue-benchmark.md) measured the
+integrated candidate `88e47de` with three repetitions per checkpoint. It used
+the same dataset (`dataset-63277a1f9c35bd64`), clocks, model (Azure
+`gpt-4.1-mini`, reasoning off) and settings as the 0111 confirmation, in one
+fresh replay session. The user approved a 300-model-call budget. The run
+recorded 98 SDK provider contexts (43 morning, 55 evening; not wire counts),
+against 128 for 0111. There were no infrastructure or budget failures. The
+0111 result is reused as the baseline; it was not re-run.
+
+A local check without a model, at the morning checkpoint, preceded the run.
+The catalogue was 8,134 characters (about 2,000 tokens) and built in 138 ms.
+It listed all 8 observed sensor rows, 14 rooms and spaces, Sam, the home and
+household `walking-v1`, 9 doors and windows and 4 appliances. It truncated 37
+other entities (furniture, walls, walking routes) and stated so. The vocabulary
+read took 461 ms.
+
+| Question | Baseline `c50039a` | 0108–0111 `dd9e0c2` | 0112 `88e47de` |
+| --- | --- | --- | --- |
+| current-stove-morning | 3/3 | 3/3 | 3/3 |
+| current-bathroom-temperature | 3/3 | 3/3 | 3/3 |
+| recent-stove-morning | 0/3 | 0/3 | **2/3** |
+| front-door-morning | 3/3 | 3/3 | 3/3 |
+| agenda-sam | 3/3 | 3/3 | 3/3 |
+| weather-forecast-noon | 2/3 | 3/3 | **1/3** |
+| missing-bedroom-co2 | 3/3 | 3/3 | 3/3 |
+| current-tv-evening | 3/3 | 3/3 | 3/3 |
+| current-bedroom-presence | 3/3 | 3/3 | 3/3 |
+| recent-tv-since | 2/3 | 1/3 | 2/3 |
+| day-stove-periods | 2/3 | 3/3 | 3/3 |
+| day-tv-periods | 2/3 | 3/3 | 3/3 |
+| day-bathroom-temperature-range | 1/3 | 3/3 | 3/3 |
+| household-residents | 0/3 | 0/3 | 0/3 |
+| empty-before-dataset | 3/3 | 3/3 | 3/3 |
+| **Total** | **33/45** | **37/45** | **38/45** |
+
+#### What 0112 changed
+
+- **Identifiers are grounded.** All 53 tool calls used exact catalogue
+  identifiers: 8 distinct sensor and entity IRIs, no paraphrased or
+  namespace-guessed URIs. No call was rejected as `invalid_arguments`, so the
+  ranked rejections and the vocabulary check were not exercised in this run.
+  Before, most `get_context` URIs were invented (14 of 18 in the audit behind
+  the spec).
+- **Fewer calls.** The model skipped discovery: current-state questions used
+  one tool call each, and missing-bedroom-co2 was answered from the
+  catalogue's sensor rows with no tool call (3/3 pass).
+- **recent-stove-morning improved from 0/3 to 2/3.** Each run first read a
+  partial raw page (`has_more: true`). Two runs then followed up with
+  `changes: true` and reported 08:00–08:45. The third ended its window at
+  08:20+01 instead of the 09:20+01 clock and claimed the stove was still on.
+  The persistence reminder is the likely cause, but this is not isolated.
+- **household-residents is still 0/3, for the 0111 reason.** Sam is found
+  in every run with no guessed identifier, from the catalogue URI or via
+  `query_ontology` with the real class `app:AssistedResident`. Each answer then
+  infers whereabouts from a single presence sensor. This is the presence
+  guidance follow-up named under 0111, not a grounding failure.
+- **weather-forecast-noon fell from 3/3 to 1/3.** The weather tool is
+  unchanged. Two runs read only the first forecast page (to 08:00Z): one
+  stated 13 °C without the 11:00Z row, and one stopped to ask whether to
+  continue. The persistence reminder did not prevent this.
+- **recent-tv-since rose from 1/3 to 2/3.** All three runs used `changes`
+  over the whole day. One answer opened with "on since 17:20" before
+  correcting itself.
+
+#### Promotion
+
+Task success rose from 37 to 38 of 45 with fewer model calls (98 against
+128). Identifier grounding, the spec's target, went from mostly invented to
+fully grounded. The weather regression involves an unchanged tool, and no
+grounding error caused it. **0112 is promoted** as the new baseline. The
+weather paging regression has not been investigated; the sample is small.
+
+Possible follow-ups, each to be decided separately:
+
+- **Presence guidance:** unchanged from 0111. Household registration does not
+  establish whereabouts, and whole-home presence needs every presence sensor.
+- **Forecast paging:** the noon forecast row is on page 2 at the morning
+  checkpoint. A `valid_time` filter or host-side selection would remove the
+  paging step.
 
 ### Next steps (superseded by the confirmations above)
 

@@ -1,6 +1,6 @@
 # 0117 Measure the 0112 change with the checkpointed benchmark
 
-Status: ready
+Status: done
 Triage: needs-human (Azure consent per run)
 Priority: high
 Subsystem: assistant
@@ -21,3 +21,9 @@ which providers `.env` selects first.
 
 - The evaluation note records the score, per-case changes and catalogue token
   cost, and the evaluations README row is updated.
+
+## Result
+
+38/45 against 37/45 for 0111, with 98 model calls against 128. Every
+identifier was grounded in the catalogue. See
+[Confirmation: home catalogue and grounded identifiers (0112)](../docs/evaluations/home-simulator-tool-use.md#confirmation-home-catalogue-and-grounded-identifiers-0112).
