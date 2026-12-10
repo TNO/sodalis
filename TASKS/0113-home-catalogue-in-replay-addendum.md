@@ -1,6 +1,6 @@
 # 0113 Add the home catalogue to the replay addendum
 
-Status: ready
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant

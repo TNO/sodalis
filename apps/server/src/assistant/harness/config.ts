@@ -3,7 +3,7 @@ import { createCompanionModel } from "./companionModel.js";
 import { createCompanionSession } from "./companionSession.js";
 import { SqliteReadingsReader } from "./externalData.js";
 import { Neo4jHomeGraph } from "./homeGraph.js";
-import { HomeSimulatorBridge, homeSimulatorGuidance } from "./homeSimulator.js";
+import { HomeSimulatorBridge, buildHomeSimulatorAddendum } from "./homeSimulator.js";
 import { createHomeTools } from "./tools.js";
 import { FileCompanionAuditWriter } from "./audit.js";
 import { CompanionWorkflows } from "./workflow.js";
@@ -74,7 +74,7 @@ export async function createCompanionHarnessFromEnv(
           ...(emailReader ? { emailReader } : {}),
           budget,
         }),
-        ...(simulator ? { appendSystemPrompt: [homeSimulatorGuidance(simulator.simulationTime)] } : {}),
+        ...(simulator ? { appendSystemPrompt: [await buildHomeSimulatorAddendum(simulator)] } : {}),
         ...(observeModelRequest ? { observeModelRequest } : {}),
       });
     },

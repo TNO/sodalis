@@ -233,7 +233,7 @@ These are historical tasks, not ready-to-run backlog or completed features:
 - [x] [0110 Clarify window series results](0110-clarify-window-series-results.md) *(needs 0109; deterministic fixes found by the 0109 run)*
 - [x] [0111 Page all context candidates for unknown entity URIs](0111-complete-context-candidates-for-unknown-identifiers.md) *(needs 0110; bounded, type-diverse candidate recovery; ontology feedback deferred)*
 - [ ] [0112 Spec: Home catalogue and grounded identifiers](0112-home-catalogue-and-grounded-identifiers-spec.md) *(needs 0111; runtime home catalogue, ranked rejections, ontology vocabulary check, prompt reminders; tickets 0113–0117)*
-- [ ] [0113 Add the home catalogue to the replay addendum](0113-home-catalogue-in-replay-addendum.md) *(spec 0112)*
+- [x] [0113 Add the home catalogue to the replay addendum](0113-home-catalogue-in-replay-addendum.md) *(spec 0112)*
 - [ ] [0114 Rank corrective rejections and suggest a single best retry](0114-ranked-corrective-rejections.md) *(spec 0112)*
 - [ ] [0115 Check query_ontology vocabulary before running a query](0115-ontology-vocabulary-check.md) *(spec 0112)*
 - [ ] [0116 Add agentic persistence and grounding reminders to the base prompt](0116-agentic-prompt-reminders.md) *(spec 0112)*

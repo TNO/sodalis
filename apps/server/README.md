@@ -359,6 +359,21 @@ for recent readings, use `start` near simulated now because results are oldest
 first. The replay is immutable: dialogue cannot advance it or change the home.
 Existing Home action confirmation requirements are unchanged.
 
+Before the clock text, each workflow adds a home catalogue built locally from
+up to eight unfiltered `get_context` pages and one latest-reading index snapshot
+at that workflow's replay clock. It groups resident-facing labelled entities
+with their full URIs and class IRIs, and lists observed sensor sources with
+`target_uri`, `property` and unit, not actual readings. Copy identifiers from
+it when present; use `query_sensor_data` for values. The catalogue is capped
+at 8,000 characters, keeping sensors, rooms and people first. Omission counts
+and incomplete listings are explicit. Use `get_context` paging or unfiltered
+`query_sensor_data` to discover more; absence from the catalogue is not evidence
+of absence from the home. If a read fails before producing a listing, the
+snapshot is unavailable or at a different clock, or the catalogue reads exceed
+four seconds, the prompt falls back to tool discovery and retains the clock
+text. The effective prompt, including the catalogue, is captured when developer
+companion auditing is enabled.
+
 `query_sensor_data` also accepts `latest: true`: it returns the latest event by
 observation timestamp per matching sensor/property at the replay clock, breaking
 timestamp ties by sequence, with `selection: "latest_per_sensor_property"` and
