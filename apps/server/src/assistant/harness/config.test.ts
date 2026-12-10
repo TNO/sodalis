@@ -67,6 +67,10 @@ describe("configured tools in companion workflows", () => {
       });
       for (const [index, time] of [SIMULATION_TIME, "2025-02-16T18:30:00Z"].entries()) {
         bridge.replies.set("/clock", { body: { simulationTime: time } });
+        bridge.replies.set("/tools/get_context", { body: { entities: [], has_more: false } });
+        bridge.replies.set("/observations/latest", { body: { simulationTime: time, truncated: false, readings: [{
+          sensor_uri: `https://example.org/sensor-${index}`, target_uri: "https://example.org/room", property: "Temperature",
+        }] } });
         workflows!.start({
           sessionId: `simulated-session-${index}`, workflowId: `simulated-workflow-${index}`, inputId: "input",
           messages: [{ role: "user", content: "What happened recently?" }],
@@ -79,9 +83,12 @@ describe("configured tools in companion workflows", () => {
           "query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda",
         ]);
         expect(options.appendSystemPrompt.join(" ")).toContain(time);
+        expect(options.appendSystemPrompt.join(" ")).toContain(`https://example.org/sensor-${index}`);
         workflows!.cancel(`simulated-workflow-${index}`);
       }
-      expect(bridge.requests.map(({ path }) => path)).toEqual(["/clock", "/clock"]);
+      for (const path of ["/clock", "/tools/get_context", "/observations/latest"]) {
+        expect(bridge.requests.filter((request) => request.path === path)).toHaveLength(2);
+      }
     } finally { await bridge.close(); }
   });
 
@@ -90,6 +97,7 @@ describe("configured tools in companion workflows", () => {
     try {
       expect(await createCompanionHarnessFromEnv({ COMPANION_HARNESS: "off", HOME_SIMULATOR_BRIDGE_URL: bridge.url })).toBeUndefined();
       expect(bridge.requests).toEqual([]);
+      bridge.replies.set("/tools/get_context", { body: { entities: [], has_more: false } });
       const workflows = await createCompanionHarnessFromEnv({
         COMPANION_HARNESS: "pi", LLM_PROVIDER: "mock", EMAIL_PROVIDER: "mock", HOME_SIMULATOR_BRIDGE_URL: bridge.url,
       });

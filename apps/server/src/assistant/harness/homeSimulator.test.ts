@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HomeSimulatorBridge } from "./homeSimulator.js";
+import { buildHomeSimulatorAddendum, HomeSimulatorBridge } from "./homeSimulator.js";
 import { createHomeTools } from "./tools.js";
 import { fakeHomeSimulator, SIMULATION_TIME } from "./homeSimulator.test-support.js";
 
@@ -50,6 +50,93 @@ async function call(tools: ReturnType<typeof createHomeTools>, name: string, par
   const result = await tool.execute("call", params as never, signal, undefined, undefined as never);
   return JSON.parse((result.content[0] as { text: string }).text) as Record<string, unknown>;
 }
+
+describe("Home Simulator replay addendum", () => {
+  it("grounds the prompt in labelled context across pages and observed sources, not readings", async () => {
+    const h = await setup();
+    const type = (name: string) => `https://example.org/ontology#${name}`;
+    const room = entity("living-room", [type("Room")], "Living room");
+    const tv = entity("tv", [type("Appliance")], "Television");
+    const sam = entity("sam", [type("Person")], "Sam");
+    serveContext(h, [room, tv, entity("household", [type("Household")], "The household"),
+      entity("door", [type("Door")], "Front door"), entity("pet", [type("Pet")], "Milo"),
+      ...["Geometry", "DetectionArea", "MeasurementCapability", "Deployment"].map((kind) =>
+        entity(`internal-${kind}`, [type(kind)], `Internal ${kind}`)),
+      ...Array.from({ length: 41 }, (_, n) => entity(`unlabelled-${n}`, [type("Room")], `https://example.org/unlabelled-${n}`)),
+      sam,
+    ]);
+    h.replies.set("/observations/latest", { body: snapshot([
+      reading("https://example.org/sensor/tv-meter", tv.uri, "Power", { unit: "W", value: 8675309 }),
+      reading("https://example.org/sensor/presence", room.uri, "Presence"),
+    ]) });
+
+    const prompt = await buildHomeSimulatorAddendum({ bridge: h.bridge, simulationTime: SIMULATION_TIME });
+    expect(listingOffsets(h)).toEqual([0, 50]);
+    expect(h.requests.filter(({ path }) => path === "/observations/latest")).toHaveLength(1);
+    for (const text of [room.uri, tv.uri, sam.uri, "Living room", "Television", "Sam", "The household", "Front door", "Milo",
+      type("Person"), type("Room"), type("Appliance"), type("Household"), type("Door"), type("Pet"),
+      "sensor_uri", "target_uri", "property", "unit", "Power", "Presence", '"W"',
+      "https://example.org/sensor/tv-meter", "https://example.org/sensor/presence", "query_sensor_data"]) {
+      expect(prompt).toContain(text);
+    }
+    expect(prompt).toMatch(/tv-meter.*https:\/\/example\.org\/tv.*Television/);
+    expect(prompt).not.toMatch(/internal-|unlabelled-|8675309/);
+    expect(prompt).toMatch(/not current values/);
+    expect(prompt).toMatch(/not proven absent/);
+    expect(prompt).toContain("Simulated now:");
+    expect(prompt.indexOf(sam.uri)).toBeLessThan(prompt.indexOf("Simulated now:"));
+  });
+
+  it("keeps sensors, rooms and people first and reports rows that did not fit", async () => {
+    const h = await setup();
+    const devices = Array.from({ length: 120 }, (_, n) =>
+      entity(`device-${n}`, ["https://example.org/Device"], `Device ${n} ${"x".repeat(120)}`));
+    serveContext(h, [...devices, entity("bedroom", ["https://example.org/Room"], "Bedroom"),
+      entity("robin", ["https://example.org/Person"], "Robin")]);
+    h.replies.set("/observations/latest", { body: snapshot([reading("sensor-bedroom", "https://example.org/bedroom", "Presence")]) });
+
+    const prompt = await buildHomeSimulatorAddendum({ bridge: h.bridge, simulationTime: SIMULATION_TIME });
+    const catalogue = prompt.slice(0, prompt.indexOf("Simulated now:"));
+    expect(catalogue.length).toBeLessThanOrEqual(8_000);
+    expect(catalogue).toMatch(/Observed sensors[\s\S]*sensor-bedroom[\s\S]*Rooms and spaces[\s\S]*Bedroom[\s\S]*People[\s\S]*Robin[\s\S]*Appliances and devices/);
+    const shown = catalogue.match(/"uri":"https:\/\/example\.org\/device-\d+"/g)?.length ?? 0;
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThan(120);
+    expect(catalogue).toContain(`Appliances and devices: ${120 - shown} omitted`);
+    expect(catalogue).toMatch(/truncated[\s\S]*get_context[\s\S]*next_offset/i);
+  });
+
+  it.each(["listing failure", "listing timeout", "snapshot failure", "snapshot from another replay clock"])(
+    "keeps the clock when the catalogue is unavailable (%s)", async (failure) => {
+      const h = await setup();
+      serveContext(h, [entity("sam", ["https://example.org/Person"], "Sam")]);
+      h.replies.set("/observations/latest", { body: snapshot([reading("sensor-a", "room-a", "Power")]) });
+      if (failure === "listing failure" || failure === "listing timeout") {
+        h.replies.set("/tools/get_context", { body: {}, status: 503, hang: failure === "listing timeout" });
+      } else if (failure === "snapshot failure") {
+        h.replies.set("/observations/latest", { status: 503, body: { error: "catching_up" } });
+      } else {
+        h.replies.set("/observations/latest", { body: snapshot([reading("sensor-a", "room-a", "Power")],
+          { simulationTime: "2025-02-15T11:30:00Z" }) });
+      }
+      const prompt = await buildHomeSimulatorAddendum({ bridge: h.bridge, simulationTime: SIMULATION_TIME });
+      expect(prompt).toMatch(/Home catalogue unavailable.*Discover identifiers/);
+      expect(prompt).not.toMatch(/https:\/\/example\.org\/sam|sensor-a/);
+      expect(prompt).toContain(`Simulated now: ${SIMULATION_TIME}`);
+    }, 8_000,
+  );
+
+  it("retains available rows but marks a partial listing incomplete", async () => {
+    const h = await setup();
+    const sam = entity("sam", ["https://example.org/Person"], "Sam");
+    serveContext(h, [], (offset) => offset === 0 ? { entities: [sam], has_more: true, next_offset: 1 } : 503);
+    const prompt = await buildHomeSimulatorAddendum({ bridge: h.bridge, simulationTime: SIMULATION_TIME });
+    expect(listingOffsets(h)).toEqual([0, 1]);
+    expect(prompt).toContain(sam.uri);
+    expect(prompt).toMatch(/listing incomplete[\s\S]*get_context[\s\S]*next_offset/i);
+    expect(prompt).not.toContain("Home catalogue unavailable");
+  });
+});
 
 describe("Home Simulator assistant tools", () => {
   it("answers latest readings from one index snapshot, filtered and limited", async () => {
