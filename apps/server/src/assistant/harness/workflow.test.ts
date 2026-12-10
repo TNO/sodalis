@@ -552,6 +552,7 @@ describe("companion workflow", () => {
       expect(request.effectiveSystemPrompt).toContain("Home action confirmation requirements remain unchanged");
       if (time) {
         const prompt = request.effectiveSystemPrompt;
+        if (typeof prompt !== "string") throw new Error("Expected an audited system prompt");
         const catalogueEntry = listingAvailable ? roomUri : "Home catalogue unavailable";
         expect(prompt).toContain(catalogueEntry);
         expect(prompt).toContain(time);
