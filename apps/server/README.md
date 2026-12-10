@@ -431,6 +431,16 @@ description does not offer a competing sensor-discovery template. This
 description-only candidate retains the index and source-feedback behavior;
 see the [tool-use evaluation](../../docs/evaluations/home-simulator-tool-use.md).
 
+On the first `query_ontology` call of each workflow, the adapter reads and
+reuses bounded lists of predicates and `rdf:type` classes used in the Home
+Simulator graph. Queries with unknown predicates or classes return
+`invalid_arguments` without running the original query. `unknown_vocabulary`
+lists the unrecognized IRIs and up to three similar known terms per IRI, with
+the same local name ranked first. Use `get_context` to find individual entities
+and their relationships. Unparseable SPARQL and queries for which the vocabulary
+read fails or is incomplete are forwarded unchanged; valid queries with no
+matches still return `no_data`.
+
 An empty sensor lookup (latest or history) with a sensor or property filter
 includes bounded `source_feedback` from one index snapshot. `observed` means
 the filter combination was seen at the replay clock; `not_observed` means it

@@ -1,6 +1,7 @@
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { createOntologyVocabularyCheck } from "./homeOntologyVocabulary.js";
 import { TOOL_LIMITS, type ToolRunner } from "./tools.js";
 
 const TOOL_NAMES = ["query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda"] as const;
@@ -619,6 +620,7 @@ const descriptions: Record<SimulatorToolName, string> = {
 };
 
 export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolRunner): ToolDefinition[] {
+  const checkVocabulary = createOntologyVocabularyCheck(source.bridge);
   return TOOL_NAMES.map((name) => defineTool({
     name,
     label: `Home Simulator: ${name}`,
@@ -666,6 +668,10 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
           }
           delete args.changes;
           delete args.summary;
+        }
+        if (name === "query_ontology") {
+          const rejection = await checkVocabulary(String(args.query), callSignal);
+          if (rejection) return rejection;
         }
         const result = await source.bridge.call(name, args, callSignal);
         if (name === "get_context" && result.status === "invalid_arguments" && args.entity_uri !== undefined) {

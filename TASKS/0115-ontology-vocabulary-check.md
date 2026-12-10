@@ -1,6 +1,6 @@
 # 0115 Check query_ontology vocabulary before running a query
 
-Status: ready
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant

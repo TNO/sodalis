@@ -51,6 +51,104 @@ async function call(tools: ReturnType<typeof createHomeTools>, name: string, par
   return JSON.parse((result.content[0] as { text: string }).text) as Record<string, unknown>;
 }
 
+function serveOntology(h: Awaited<ReturnType<typeof setup>>) {
+  const endpoint = {
+    body: { variables: ["s"], rows: [], has_more: false },
+    respond: ({ query }: Record<string, unknown>) => {
+      const variable = /SELECT DISTINCT \?(\w+)/i.exec(String(query))?.[1];
+      if (!variable) return undefined;
+      const values = String(query).includes("rdf-syntax-ns#type")
+        ? ["https://example.org/app/Person"]
+        : ["https://example.org/app/hasResidents", "https://example.org/app/hasResident"];
+      return { variables: [variable], rows: values.map((value) => ({ [variable]: { kind: "iri", value } })), has_more: false };
+    },
+  };
+  h.replies.set("/tools/query_ontology", endpoint);
+  return endpoint;
+}
+
+describe("Home Simulator ontology vocabulary", () => {
+  it("rejects an unknown class before forwarding the query and suggests the same local name", async () => {
+    const h = await setup();
+    const query = "PREFIX home: <https://example.org/home/> SELECT ?s WHERE { ?s a home:Person }";
+    serveOntology(h);
+    const result = await call(h.tools, "query_ontology", { query });
+    expect(result.status).toBe("invalid_arguments");
+    expect(JSON.stringify(result)).toContain("https://example.org/home/Person");
+    expect(JSON.stringify(result)).toContain("https://example.org/app/Person");
+    expect(result.reason).toContain("get_context");
+    expect(h.requests.some(({ body }) => body.query === query)).toBe(false);
+  });
+
+  it("rejects unknown predicates in a nested property path and ranks the same local name first", async () => {
+    const h = await setup();
+    const query = "PREFIX home: <https://example.org/home/> ASK { FILTER EXISTS { ?s home:hasResident/home:invented ?o } }";
+    serveOntology(h);
+    const result = await call(h.tools, "query_ontology", { query });
+    expect(result).toMatchObject({
+      status: "invalid_arguments",
+      unknown_vocabulary: expect.arrayContaining([
+        { kind: "predicate", iri: "https://example.org/home/hasResident", suggestions: [
+          "https://example.org/app/hasResident", "https://example.org/app/hasResidents",
+        ] },
+        { kind: "predicate", iri: "https://example.org/home/invented", suggestions: [] },
+      ]),
+    });
+    expect(h.requests.some(({ body }) => body.query === query)).toBe(false);
+  });
+
+  it("keeps a valid empty query as no_data and shares vocabulary reads only within the workflow", async () => {
+    const h = await setup();
+    serveOntology(h);
+    const valid = "PREFIX app: <https://example.org/app/> SELECT ?s WHERE { ?s a app:Person ; app:hasResident <https://example.org/resource/sam> }";
+    const unknown = "ASK { ?s <https://example.org/home/hasResident> ?o }";
+    const ontologyRequests = () => h.requests.filter(({ path }) => path === "/tools/query_ontology");
+    expect(ontologyRequests()).toHaveLength(0);
+    const [empty, rejected] = await Promise.all([
+      call(h.tools, "query_ontology", { query: valid }), call(h.tools, "query_ontology", { query: unknown }),
+    ]);
+    expect(empty).toMatchObject({ status: "no_data", rows: [] });
+    expect(rejected).toMatchObject({ status: "invalid_arguments" });
+    expect(ontologyRequests()).toHaveLength(3);
+    expect(ontologyRequests().at(-1)?.body.query).toBe(valid);
+    const nextTools = createHomeTools({ simulator: { bridge: h.bridge, simulationTime: SIMULATION_TIME }, budget: h.budget });
+    expect(await call(nextTools, "query_ontology", { query: valid })).toMatchObject({ status: "no_data" });
+    expect(ontologyRequests()).toHaveLength(6);
+  });
+
+  it("forwards unparseable SPARQL unchanged even when vocabulary is known", async () => {
+    const h = await setup();
+    const lookup = serveOntology(h);
+    const query = "  ASK { ?s <https://example.org/home/missing>   ";
+    const error = "Simulator SPARQL parse error";
+    h.replies.set("/tools/query_ontology", {
+      ...lookup, body: { error },
+      statusFor: (body) => body.query === query ? 422 : 200,
+    });
+    expect(await call(h.tools, "query_ontology", { query })).toMatchObject({ status: "invalid_arguments", reason: error });
+    expect(h.requests.at(-1)?.body.query).toBe(query);
+  });
+
+  it.each(["unavailable", "truncated", "malformed"])("forwards the query when one vocabulary read is %s", async (failure) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = await setup();
+    const lookup = serveOntology(h);
+    const isClassRead = (body: Record<string, unknown>) => String(body.query).includes("rdf-syntax-ns#type");
+    h.replies.set("/tools/query_ontology", {
+      ...lookup,
+      statusFor: (body) => failure === "unavailable" && isClassRead(body) ? 503 : 200,
+      respond: (body) => {
+        if (!isClassRead(body)) return lookup.respond(body);
+        if (failure === "malformed") return { variables: ["unexpected"], rows: [], has_more: false };
+        return { ...lookup.respond(body), has_more: true };
+      },
+    });
+    const query = "SELECT ?s WHERE { ?s <https://example.org/home/hasResident> ?o }";
+    expect(await call(h.tools, "query_ontology", { query })).toMatchObject({ status: "no_data" });
+    expect(h.requests.at(-1)?.body.query).toBe(query);
+  });
+});
+
 describe("Home Simulator assistant tools", () => {
   it("answers latest readings from one index snapshot, filtered and limited", async () => {
     const h = await setup();
