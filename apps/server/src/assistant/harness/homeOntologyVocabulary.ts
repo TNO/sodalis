@@ -31,7 +31,8 @@ function* triples(root: unknown): Generator<BgpPattern["triples"][number]> {
   }
 }
 
-function localName(iri: string): string {
+/** The last segment of an IRI or prefixed name, after its final `/`, `#` or `:`. */
+export function localName(iri: string): string {
   return iri.slice(Math.max(iri.lastIndexOf("#"), iri.lastIndexOf("/"), iri.lastIndexOf(":")) + 1);
 }
 
@@ -43,9 +44,8 @@ function* predicateIris(predicate: BgpPattern["triples"][number]["predicate"]): 
   }
 }
 
-/** Distance up to two edits; strip common edges before comparing the remainder. */
-function nearbyDistance(a: string, b: string): number {
-  const limit = 2;
+/** Levenshtein distance up to `limit` edits, or Infinity beyond; strips common edges before comparing the rest. */
+export function boundedEditDistance(a: string, b: string, limit: number): number {
   if (Math.abs(a.length - b.length) > limit) return Infinity;
   let start = 0;
   let endA = a.length;
@@ -74,7 +74,7 @@ function suggestions(iri: string, known: Set<string>): string[] {
   const folded = name.toLowerCase();
   return [...known].map((candidate) => {
     const other = localName(candidate);
-    return { candidate, distance: other === name ? -1 : nearbyDistance(folded, other.toLowerCase()) };
+    return { candidate, distance: other === name ? -1 : boundedEditDistance(folded, other.toLowerCase(), 2) };
   }).filter(({ distance }) => Number.isFinite(distance))
     .sort((a, b) => a.distance - b.distance || a.candidate.localeCompare(b.candidate))
     .slice(0, 3).map(({ candidate }) => candidate);
