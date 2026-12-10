@@ -3,6 +3,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { boundedEditDistance, createOntologyVocabularyCheck, localName } from "./homeOntologyVocabulary.js";
 import { TOOL_LIMITS, type ToolRunner } from "./tools.js";
+import { isLater } from "./replayClock.js";
 
 const TOOL_NAMES = ["query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda"] as const;
 type SimulatorToolName = typeof TOOL_NAMES[number];
@@ -270,17 +271,6 @@ function compactSensorEvent(event: Record<string, unknown>): Record<string, unkn
 
 function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && value.length <= 40 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value) && Number.isFinite(Date.parse(value));
-}
-
-/** Date.parse alone discards the replay clock's microsecond precision. */
-function isLater(left: string, right: string): boolean {
-  const seconds = Math.floor(Date.parse(left) / 1_000) - Math.floor(Date.parse(right) / 1_000);
-  if (seconds !== 0) return seconds > 0;
-  const fraction = (value: string) => /\.(\d+)/.exec(value)?.[1] ?? "";
-  const a = fraction(left);
-  const b = fraction(right);
-  const precision = Math.max(a.length, b.length);
-  return a.padEnd(precision, "0") > b.padEnd(precision, "0");
 }
 
 const PARTIAL_EVIDENCE_REASON = "This page covers only part of the window; it is not evidence that a value never occurred. For whole-window questions use summary or changes.";
