@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildHomeSimulatorAddendum, HomeSimulatorBridge } from "./homeSimulator.js";
+import { HomeSimulatorBridge } from "./homeSimulator.js";
+import { buildHomeSimulatorAddendum } from "./homeSimulatorCatalogue.js";
 import { createHomeTools } from "./tools.js";
 import { fakeHomeSimulator, SIMULATION_TIME } from "./homeSimulator.test-support.js";
 
