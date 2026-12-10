@@ -235,6 +235,6 @@ These are historical tasks, not ready-to-run backlog or completed features:
 - [ ] [0112 Spec: Home catalogue and grounded identifiers](0112-home-catalogue-and-grounded-identifiers-spec.md) *(needs 0111; runtime home catalogue, ranked rejections, ontology vocabulary check, prompt reminders; tickets 0113–0117)*
 - [x] [0113 Add the home catalogue to the replay addendum](0113-home-catalogue-in-replay-addendum.md) *(spec 0112)*
 - [x] [0114 Rank corrective rejections and suggest a single best retry](0114-ranked-corrective-rejections.md) *(spec 0112)*
-- [ ] [0115 Check query_ontology vocabulary before running a query](0115-ontology-vocabulary-check.md) *(spec 0112)*
+- [x] [0115 Check query_ontology vocabulary before running a query](0115-ontology-vocabulary-check.md) *(spec 0112)*
 - [x] [0116 Add agentic persistence and grounding reminders to the base prompt](0116-agentic-prompt-reminders.md) *(spec 0112)*
 - [ ] [0117 Measure the 0112 change with the checkpointed benchmark](0117-measure-home-catalogue-benchmark.md) *(needs 0113–0116; needs Azure consent)*
