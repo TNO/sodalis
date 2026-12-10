@@ -218,3 +218,23 @@ These are historical tasks, not ready-to-run backlog or completed features:
 - [x] [0095 Add the replay advance script](0095-home-simulator-advance-script.md) *(needs 0094)*
 - [x] [0096 Add the Home Simulator assistant tools and simulated now](0096-home-simulator-assistant-tools.md) *(spec 0092; parallel to 0093)*
 - [x] [0097 Document the Home Simulator path, add the live test, accept ADR 0009](0097-home-simulator-documentation-and-live-test.md) *(needs 0093–0096)*
+- [ ] [0098 Spec: Iterative Home Simulator tool-use tuning](0098-home-simulator-harness-tuning-spec.md) *(first cycle complete; revision 2026-12-09 for the rewritten `avatar-support` scenario: 0104–0107; further Azure runs require per-invocation consent)*
+- [x] [0099 Implement the first Home Simulator tuning cycle](0099-home-simulator-first-tuning-cycle.md) *(spec 0098; 3/30 to 21/30 grounded passes; reviewed and validated)*
+- [x] [0100 Spec: Incremental latest readings and grounded sensor identifiers](0100-home-simulator-latest-reading-index-spec.md) *(needs 0099; slices 0101–0103; ontology-discovery pass 2/10; event-first ablation 8/10, confirmation pending)*
+- [x] [0101 Add the bridge's latest-reading index](0101-bridge-latest-reading-index.md) *(spec 0100)*
+- [x] [0102 Serve latest readings and source feedback from the index](0102-assistant-latest-readings-from-index.md) *(needs 0101)*
+- [x] [0103 Document the latest-reading index](0103-document-latest-reading-index.md) *(needs 0101, 0102)*
+- [x] [0104 Generate the Home Simulator dataset on every start](0104-generate-home-simulator-dataset-on-start.md) *(spec 0098 revision)*
+- [x] [0105 Compact sensor events and derive power state](0105-compact-sensor-events-and-power-state.md) *(spec 0098 revision)*
+- [x] [0106 Add change-only and summary sensor history](0106-change-only-and-summary-sensor-history.md) *(needs 0105)*
+- [x] [0107 Checkpointed benchmark for the rewritten scenario](0107-checkpointed-eval-for-rewritten-scenario.md) *(needs 0104, 0105, 0106)*
+- [x] [0108 Turn unknown identifiers into corrective feedback](0108-corrective-feedback-for-unknown-identifiers.md) *(spec 0098 revision; first tuning intervention)*
+- [x] [0109 Guide whole-window sensor questions to changes and summary](0109-guide-whole-window-sensor-questions.md) *(needs 0108; second tuning intervention)*
+- [x] [0110 Clarify window series results](0110-clarify-window-series-results.md) *(needs 0109; deterministic fixes found by the 0109 run)*
+- [x] [0111 Page all context candidates for unknown entity URIs](0111-complete-context-candidates-for-unknown-identifiers.md) *(needs 0110; bounded, type-diverse candidate recovery; ontology feedback deferred)*
+- [x] [0112 Spec: Home catalogue and grounded identifiers](0112-home-catalogue-and-grounded-identifiers-spec.md) *(needs 0111; runtime home catalogue, ranked rejections, ontology vocabulary check, prompt reminders; tickets 0113–0117)*
+- [x] [0113 Add the home catalogue to the replay addendum](0113-home-catalogue-in-replay-addendum.md) *(spec 0112)*
+- [x] [0114 Rank corrective rejections and suggest a single best retry](0114-ranked-corrective-rejections.md) *(spec 0112)*
+- [x] [0115 Check query_ontology vocabulary before running a query](0115-ontology-vocabulary-check.md) *(spec 0112)*
+- [x] [0116 Add agentic persistence and grounding reminders to the base prompt](0116-agentic-prompt-reminders.md) *(spec 0112)*
+- [x] [0117 Measure the 0112 change with the checkpointed benchmark](0117-measure-home-catalogue-benchmark.md) *(needs 0113–0116; needs Azure consent)*

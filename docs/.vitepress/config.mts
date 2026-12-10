@@ -12,6 +12,7 @@ export default withMermaid({
     "adr/**",
     "avatar/**",
     "evaluations/**",
+    "home-simulator/**",
     "development-stack.md",
     "architecture/companion-graph-examples.md",
     "architecture/companion-harness.md",

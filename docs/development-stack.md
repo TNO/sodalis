@@ -1139,14 +1139,21 @@ the beginning of the dataset.
 The session script uses the checkout's unresolved `.venv/bin/python` path with
 that checkout as its working directory. It drives the Home Simulator's
 coordinator role privately on the host (never reachable from the bridge or the
-assistant), reuses the lexicographically smallest registered dataset whose
-`metadata.plan` matches the scenario, or generates one and waits for its job to
-finish. The first launch of a scenario generates its dataset, about 20 seconds
-for `avatar-support`; later launches reuse it. Datasets, sessions and the MCP
-state (`<root>/output/tool-service`) live in the checkout's own git-ignored
-`output/` directory, and `stack:down` leaves them there. Generation failures
-leave the previous handoff untouched. The coordinator connection closes before
-the bridge starts.
+assistant), asks it to generate the configured scenario's dataset on every
+start, waits for the job and opens the replay session on the dataset ID the job
+returns. The dataset ID is a digest of the generation inputs, so an unchanged
+scenario yields the same dataset, while a scenario rewritten under the same name
+yields a new one. Sodalis keeps no dataset state and never selects a registered
+dataset by its `metadata.plan` name. Each start therefore pays the generation
+cost, about 20 seconds for `avatar-support`, and the Home Simulator writes a new
+job directory under `<root>/output/datasets/` each time; remove old ones by hand
+if they pile up. Datasets, sessions and the MCP state
+(`<root>/output/tool-service`) live in the checkout's own git-ignored `output/`
+directory, and `stack:down` leaves them there. A generation failure fails the
+start and leaves the previous handoff untouched. The coordinator connection
+closes before the bridge starts. The upstream changes that would remove the
+per-start cost are recorded in the
+[Home Simulator change requests](home-simulator/change-requests.md).
 
 `logs/home-simulator/session.json` is the shared session handoff. Its JSON fields
 are `root` (absolute checkout path), `stateDir` (absolute path, normally
@@ -1182,14 +1189,28 @@ listener, and `stack:config` rejects a loopback `HOME_SIMULATOR_BRIDGE_HOST`.
 Set `HOME_SIMULATOR_BRIDGE_HOST` explicitly only for a custom network, and keep
 the host firewall restrictive. Wildcard and public IP bindings are rejected.
 
-The bridge exposes only `/health`, `/clock` and POST calls to the five read-only
-avatar tools (`query_sensor_data`, `get_context`, `query_ontology`,
+The bridge exposes only `/health`, `/clock`, `/observations/latest` and POST
+calls to the five read-only avatar tools (`query_sensor_data`, `get_context`, `query_ontology`,
 `query_weather`, `get_agenda`). Coordinator, batch, acknowledgement, claims and
 session tools are never exposed. The replay is read-only: dialogue cannot
 advance it or change the simulated home, and the companion's existing refusal to
 execute Home actions without confirmation is unchanged. If the avatar child
 exits, the bridge warns on stderr and responds with HTTP 503, and the companion
-reports the Home Simulator as unavailable rather than an empty home. See
+reports the Home Simulator as unavailable rather than an empty home.
+
+`GET /observations/latest` serves the bridge's in-memory **latest-reading
+index**: `{ simulationTime, readings, truncated }`, one event per
+(`sensor_uri`, `property`) with the greatest measurement timestamp (sequence
+breaks ties), payload unchanged plus `sequence`, sorted by sensor then property,
+at most 500 (`truncated: true` beyond). The index tails `query_sensor_data`
+with an `after_sequence` cursor bounded by the session clock, so history is
+read once per bridge lifetime and afterwards only events made visible by an
+advance; nothing is persisted, and a restarted bridge catches up once. A clock
+earlier than the index's rebuilds it. Catch-up starts in the background at
+bridge start and on every `/clock` request, without delaying or failing those.
+A request waits at most 2,500 ms, then returns 503 `catching_up` while catch-up
+continues; a malformed page or failed call returns 503 `unavailable`, keeping
+the progress of earlier validated pages. See
 [the server README](../apps/server/README.md#home-simulator-replay-tools) for
 the tool limits.
 
@@ -1203,11 +1224,102 @@ never run in CI):
 HOME_SIMULATOR_ROOT=/absolute/path/to/home_simulator pnpm vitest run scripts/home-simulator/live.test.ts
 ```
 
-It reuses or generates the scenario's dataset in the checkout's `output/`
-directory (about 20 seconds the first time), opens a replay session, starts the
-bridge on loopback, reads the clock and the five tools, advances once and stops
+It generates the scenario's dataset in the checkout's `output/` directory
+(about 20 seconds on every run), opens a replay session, starts the
+bridge on loopback, reads the clock and the five tools (including the
+`query_ontology` sensor-identifier template), advances once and stops
 every process it started. Without `HOME_SIMULATOR_ROOT` it is skipped, as in
 `pnpm test` and CI.
+
+### Home Simulator workflow evaluation
+
+The local-only `pnpm home-simulator:eval` plan reads `.env`, the optional
+`--env` overlay, the replay handoff, and a JSON manifest with `datasetId`,
+`scenario`, `checkpoints` (each a unique `id` and exact replay `clock`) and a
+`questions` array of 10 to 15 objects with unique `id`, `category`,
+`checkpoint`, `question`, and `rubric` strings. Rubrics stay local: only the
+question is submitted to the workflow. No speech APIs are involved.
+
+The replay only stops at the scenario's interaction times and cannot rewind,
+so each question names the checkpoint at which it is asked. An invocation
+plans and submits only the questions whose checkpoint clock equals `--clock`
+exactly (the bridge's spelling, for example `+00:00`, not `Z`); the plan lists
+the others as `notApplicable`, and its submission and model-call envelope
+covers only the selected questions. A clock matching no checkpoint is refused.
+The dataset/scenario handoff match, bridge clock preflight, fresh sessions and
+plan-digest approval apply to every invocation.
+
+The committed `scripts/home-simulator/questions-avatar-support.json` has 15
+questions for the rewritten `avatar-support` scenario (Sam, household
+`walking-v1`, dataset `dataset-63277a1f9c35bd64`), verified against the replay
+through the Sodalis tool adapters at both checkpoints: four current-state, two
+recent-history and three full-day sensor questions, and one front-door,
+weather, agenda, household, missing and empty question each. Seven are asked
+at the morning checkpoint `2025-02-15T08:20:00+00:00` and eight at the evening
+checkpoint `2025-02-15T20:15:00+00:00`, so one pass permits at most 56 and 64
+model calls. Rubrics accept the derived power `state` and any evidence-backed
+tool sequence. Results from the previous twelve-question manifest belong to the
+old couple scenario and are not comparable.
+
+Run both checkpoints in one fresh replay session. Start a session (or
+`stack:up`), advance once with `pnpm home-simulator:advance` to 08:20Z, check
+the bridge clock and run the morning invocation; then advance three more times
+(08:45Z, 09:30Z, 20:15Z) and run the evening invocation. Do not advance during
+an invocation. Each invocation is a separate plan and needs its own consent.
+
+To run a dedicated AI service without restarting the shared stack, verify the
+selected `.env` first, then in a separate terminal run (choose an unused port):
+
+```sh
+env -i PATH="$PATH" HOME="$HOME" HOST=127.0.0.1 PORT=3002 \
+  HOME_SIMULATOR_BRIDGE_URL=http://172.19.0.1:8095 \
+  node --env-file=.env --import tsx apps/server/src/assistant/main.ts
+```
+
+For an overlay add `--env-file=.env.azure` immediately after `--env-file=.env`;
+use the same overlay for the plan. This starts only the AI service, not speech
+or the bridge, and creates the provider without submitting a question. Confirm
+that the selected `.env` enables Pi and audit, disables memory and email, and
+selects the intended LLM. Stop only the AI process you started when finished.
+
+```sh
+pnpm home-simulator:eval --manifest scripts/home-simulator/questions-avatar-support.json \
+  --bridge http://<local-bridge-ip>:8095 --workflow http://127.0.0.1:3002 \
+  --clock 2025-02-15T08:20:00+00:00 --repetitions 1
+```
+
+The plan prints the questions, replay identifiers, selected provider,
+deployment, reasoning effort, configuration fingerprint and task/model-call
+envelope; it makes no network requests. Inspect the active stack separately:
+the selected files and handoff do **not** prove which configuration or replay
+the running processes use. Verify their identity and settings, audit enablement,
+and data readiness. Obtain explicit consent for every Azure invocation,
+including the disclosed data and envelope, before repeating the same command
+with `--execute --approve <plan-digest>`. Repeat the plan with
+`--clock 2025-02-15T20:15:00+00:00` after advancing to the evening checkpoint.
+Use `--repetitions 3` for a confirmation checkpoint; each invocation permits at
+most 45 submissions.
+This does not enforce a cross-run spending budget: maintain that separately.
+Execution probes bridge health, clock and context and stops on infrastructure
+failure or clock drift. It also checks AI readiness and workflow mode; these
+checks do not establish which provider or bridge the AI actually uses.
+The source fingerprint identifies the evaluator checkout, not a separately
+started AI process. Each request uses a fresh session; there are no retries.
+The private run file in `logs/` records the submission before each request,
+including uncertain submissions if a connection fails.
+
+After the run, identify the corresponding private audit JSONL and generate the
+existing offline report with `pnpm audit:report logs/<audit>.jsonl`. Then run
+`pnpm home-simulator:eval --review logs/<run>.json --audit logs/<audit>.jsonl`.
+If the AI runs from another worktree, copy its audit JSONL into this worktree's
+private `logs/` first and keep it mode 0600; remove copies when no longer needed.
+Review each rubric against the answer and linked audit workflow, and fill
+`pass`, diagnostic `labels`, and `notes` in the run file; `null` is unscored,
+not failure or success. `modelCalls` counts SDK-converted provider-context
+records, not wire requests; tool counts come from dispatched audit events.
+Missing/partial audit records are not proof of zero calls. Preserve these files
+privately, compare per-question outcomes and raw counts, and publish only
+appropriately reviewed, consolidated findings.
 
 ### Companion workflow against the test graph
 

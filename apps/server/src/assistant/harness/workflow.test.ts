@@ -19,7 +19,8 @@ import { createCompanionModel, type CompanionModel } from "./companionModel.js";
 import { createCompanionSession } from "./companionSession.js";
 import { SqliteReadingsReader, type ExternalDataReader } from "./externalData.js";
 import type { HomeGraph } from "./homeGraph.js";
-import { HomeSimulatorBridge, homeSimulatorGuidance } from "./homeSimulator.js";
+import { HomeSimulatorBridge } from "./homeSimulator.js";
+import { buildHomeSimulatorAddendum } from "./homeSimulatorCatalogue.js";
 import { fakeHomeSimulator, SIMULATION_TIME } from "./homeSimulator.test-support.js";
 import { createHomeTools } from "./tools.js";
 import { CompanionWorkflows, type WorkflowEvent, type WorkflowLimits } from "./workflow.js";
@@ -143,7 +144,7 @@ async function harness(options: {
           ...(simulator ? { simulator } : {}),
           ...(options.now ? { now: options.now } : {}),
         }),
-        ...(simulator ? { appendSystemPrompt: [homeSimulatorGuidance(simulator.simulationTime)] } : {}),
+        ...(simulator ? { appendSystemPrompt: [await buildHomeSimulatorAddendum(simulator)] } : {}),
         ...(observeModelRequest ? { observeModelRequest } : {}),
       });
       const dispose = vi.fn(session.dispose.bind(session));
@@ -528,15 +529,21 @@ async function started(result: ReturnType<CompanionWorkflows["start"]>) {
 }
 
 describe("companion workflow", () => {
-  it.each([SIMULATION_TIME, "2025-07-15T09:30:00Z", undefined])("audits simulated now and read-only guidance in the effective system prompt (%s)", async (time) => {
+  it.each([SIMULATION_TIME, "2025-07-15T09:30:00Z", "2025-02-16T12:00:00Z", undefined])("audits simulated now and read-only guidance in the effective system prompt (%s)", async (time) => {
     const bridge = await fakeHomeSimulator();
+    const roomUri = "https://example.org/bedroom";
+    const listingAvailable = time === SIMULATION_TIME || time === "2025-07-15T09:30:00Z";
+    bridge.replies.set("/tools/get_context", listingAvailable ? { body: {
+      entities: [{ uri: roomUri, name: "Bedroom", types: ["https://example.org/Room"] }], has_more: false,
+    } } : { status: 503, body: { error: "unavailable" } });
+    bridge.replies.set("/observations/latest", { body: { simulationTime: time, readings: [], truncated: false } });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     bridge.replies.set("/clock", { body: time ? { simulationTime: time } : { error: "unavailable" }, status: time ? 200 : 503 });
     try {
       const h = await harness({ simulatorBridge: new HomeSimulatorBridge(bridge.url), responses: [
         fauxAssistantMessage(fauxText("Here is what I can check.")),
       ] });
-      await started(h.start());
+      expect(await started(h.start())).toMatchObject({ type: "answer" });
       const request = h.auditEvents.find((event) => event.event === "model.request.context")!;
       expect(request.offeredTools).toEqual([
         "query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda",
@@ -545,9 +552,14 @@ describe("companion workflow", () => {
       expect(request.effectiveSystemPrompt).toContain("dialogue cannot change the simulated home");
       expect(request.effectiveSystemPrompt).toContain("Home action confirmation requirements remain unchanged");
       if (time) {
-        expect(request.effectiveSystemPrompt).toContain(time);
+        const prompt = request.effectiveSystemPrompt;
+        if (typeof prompt !== "string") throw new Error("Expected an audited system prompt");
+        const catalogueEntry = listingAvailable ? roomUri : "Home catalogue unavailable";
+        expect(prompt).toContain(catalogueEntry);
+        expect(prompt).toContain(time);
+        expect(prompt.indexOf(catalogueEntry)).toBeLessThan(prompt.indexOf("Simulated now:"));
         expect(request.effectiveSystemPrompt).toContain("Europe/Amsterdam local time:");
-        expect(request.effectiveSystemPrompt).toContain(time === SIMULATION_TIME ? "10:30:00" : "11:30:00");
+        expect(request.effectiveSystemPrompt).toContain(time === SIMULATION_TIME ? "10:30:00" : listingAvailable ? "11:30:00" : "13:00:00");
         expect(request.effectiveSystemPrompt).toContain("not today's date");
       } else {
         expect(request.effectiveSystemPrompt).toContain("Home Simulator is unavailable");

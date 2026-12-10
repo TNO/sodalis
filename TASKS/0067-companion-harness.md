@@ -21,6 +21,11 @@ approved target. The numbered
 [acceptance roadmap](README.md#companion-investigation-harness) breaks the
 remaining work into independent, verifiable slices; this umbrella remains open.
 
+Current Home Simulator tool-use tuning is tracked independently in
+[spec 0098](0098-home-simulator-harness-tuning-spec.md), with no task dependencies.
+Its simulator-only baseline is separate from the historical graph evaluation
+and roadmap below.
+
 ## Current implementation
 
 The first four implementation stages are present:

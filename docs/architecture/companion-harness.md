@@ -227,14 +227,16 @@ tools instead of the graph and SQLite tools: `query_sensor_data`, `get_context`,
 ([homeSimulator.ts](../../apps/server/src/assistant/harness/homeSimulator.ts)).
 They reach the avatar role of the Home Simulator's MCP server only through a
 host bridge that the stack launcher starts, bound to one **replay session** and
-to a private interface; the `ai` container calls `/clock` and the five fixed
-tool paths and nothing else. The coordinator (scenario authoring, dataset
+to a private interface; the `ai` container calls `/clock`, the read-only
+`/observations/latest` index and the five fixed tool paths and nothing else. The coordinator (scenario authoring, dataset
 generation, session creation) and the batch, acknowledgement and claim-parsing
 tools are never reachable from the model: sessions are opened by the launcher's
 session script and the replay is moved on only by the operator's advance script.
 
 Each workflow reads the replay clock and states it, with its Europe/Amsterdam
-local time, as the simulated "now" in the prompt; freshness is judged against it,
+local time, as the simulated "now" in the prompt, after a bounded home catalogue
+of copyable identifiers
+([homeSimulatorCatalogue.ts](../../apps/server/src/assistant/harness/homeSimulatorCatalogue.ts)); freshness is judged against it,
 not today's date, and sensor reads are clamped so they cannot see past it. An
 unreadable clock or bridge reports `unavailable`, never an empty home. The
 replay is read-only, so dialogue cannot change the simulated home, and Home

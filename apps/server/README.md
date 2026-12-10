@@ -359,6 +359,153 @@ for recent readings, use `start` near simulated now because results are oldest
 first. The replay is immutable: dialogue cannot advance it or change the home.
 Existing Home action confirmation requirements are unchanged.
 
+Before the clock text, each workflow adds a home catalogue built locally from
+up to eight unfiltered `get_context` pages and one latest-reading index snapshot
+at that workflow's replay clock. It groups resident-facing labelled entities
+with their full URIs and class IRIs, and lists observed sensor sources with
+`target_uri`, `property` and unit, not actual readings. Observed sensors are
+not repeated in the entity groups. Copy identifiers from the catalogue when
+present; use `query_sensor_data` for values. The catalogue is capped
+at 8,000 characters, keeping sensors, rooms and people first. Omission counts
+and incomplete listings are explicit. Use `get_context` paging or unfiltered
+`query_sensor_data` to discover more; absence from the catalogue is not evidence
+of absence from the home. If a read fails before producing a listing, the
+snapshot is unavailable or at a different clock, or the catalogue reads exceed
+four seconds, the prompt falls back to tool discovery and retains the clock
+text. The effective prompt, including the catalogue, is captured when developer
+companion auditing is enabled.
+
+`query_sensor_data` also accepts `latest: true`: it returns the latest event by
+observation timestamp per matching sensor/property at the replay clock, breaking
+timestamp ties by sequence, with `selection: "latest_per_sensor_property"` and
+`through` set to the clock. It reads one snapshot of the bridge's latest-reading
+index (`GET /observations/latest`) instead of scanning history. It accepts only
+`sensor_uri`, `property`, `limit` (distinct results, default 50) and an `end`
+not before the clock; `start`, `after_sequence` or an earlier `end` return
+`invalid_arguments` (past windows use history without `latest`). `truncated`
+means other results or evidence were omitted, including a truncated index.
+When the matching readings exceed the bounded response size, the result lists
+the leading readings that fit whole (never a reading with a cut field) with
+`truncated: true`; it is `incomplete` only if not even one reading fits.
+The result is `incomplete`, never newer data, when the index is at another
+clock (the replay advanced during the conversation) or is truncated without a
+match. While the bridge is still indexing, the result is `incomplete` with
+`retryable: true`; such results are not cached, so an identical retry reaches
+the bridge again within the per-workflow call budget. Without `latest`,
+history pagination is unchanged, but a raw history result with `has_more: true`
+carries `partial_evidence`: the page covers only part of the window, is not
+evidence that a value never occurred, and whole-window questions should use
+`summary` or `changes`. Results without `has_more` are unchanged.
+
+History and latest results return the same compact sensor events: only
+`sensor_uri`, `target_uri`, `property`, `timestamp`, `value`, `unit`,
+`event_type` and `sequence`, named as in the simulator so they can be copied
+into follow-up calls (`sequence` as `after_sequence`). Delivery fields such as
+`event_id`, `run_id`, `received_at`, `series` and `synthetic` are dropped, so
+one bounded result holds about 45 events (a two-hour window of one 5-minute
+sensor fits whole). A `Power` reading in `watt` also gets `state`, Sodalis's
+generic interpretation of the raw `value` (which is kept): `off` at 0 W,
+`standby` above 0 and under 5 W, `on` at 5 W or more. Other readings get no
+`state`. The bridge, its latest-reading index and the Home Simulator MCP are
+unchanged.
+
+For hours or a whole day, `query_sensor_data` accepts one of two opt-in window
+modes instead of paging raw history. `changes: true` returns, per
+sensor/property, `initial` (the state at the window start, which is not a
+transition), `changes` (only readings whose state differs from the previous
+one: the derived `state` for watt `Power`, the raw `value` otherwise) and
+`last`; a steady window has an empty `changes` list. `summary: true` returns, per sensor/property, `count`,
+`first` and `last` readings and, for numeric values, `min` and `max` with their
+timestamps. Both answer as `selection: "changes_per_sensor_property"` or
+`"summary_per_sensor_property"`, with `start`, `through` (the clamped end),
+`scanned` (readings in the window) and `series` entries of `sensor_uri`,
+`target_uri`, `property`, `unit` and `count`; their readings carry only
+`timestamp`, `value`, `state` (power) and `sequence`. Both scan the complete
+window through at most eight bridge history pages of 250 events within the
+ordinary tool timeout. A larger window or an unusable continuation is
+`incomplete` with a reason to narrow `sensor_uri`, `property` or the window,
+never a partial answer. Only whole series that fit the result bound are listed;
+any other series is named in `omitted` (`sensor_uri`, `property`, `count`) with
+`truncated: true` and an `omitted_reason` saying to request each with its
+`sensor_uri` and `property`. An empty window is `no_data` (with
+source feedback when filtered), unless the filter was never observed (below). `limit` is ignored; combining the two modes,
+or either with `latest` or `after_sequence`, is `invalid_arguments` with a
+corrective reason.
+
+The descriptions steer whole-window questions to these modes: `summary` for
+min, max, count, first or last over a period, `changes` for when something was
+on, open or changed. They also say to omit `end` for windows up to now (it
+defaults to the replay clock) and to give timestamps an explicit offset copied
+from the replay clock rather than assumed local time.
+
+Tool descriptions direct the model to discover unknown identifiers from
+unfiltered sensor events and copy exact `sensor_uri` and `property` values.
+An unfiltered `latest: true` call lists the observed sensor/property combinations
+with their `target_uri`, subject to the index and result bounds above.
+`query_ontology` remains available for static context queries, but its
+description does not offer a competing sensor-discovery template. This
+description-only candidate retains the index and source-feedback behavior;
+see the [tool-use evaluation](../../docs/evaluations/home-simulator-tool-use.md).
+
+On the first `query_ontology` call of each workflow, the adapter reads and
+reuses bounded lists of predicates and `rdf:type` classes used in the Home
+Simulator graph. Queries with unknown predicates or classes return
+`invalid_arguments` without running the original query. `unknown_vocabulary`
+lists the unrecognized IRIs and up to three similar known terms per IRI, with
+the same local name ranked first. Use `get_context` to find individual entities
+and their relationships. Unparseable SPARQL and queries for which the vocabulary
+read fails or is incomplete are forwarded unchanged. A failed vocabulary read
+is retried on the next distinct `query_ontology` call in the workflow. Valid
+queries with no matches still return `no_data`.
+
+An empty sensor lookup (latest or history) with a sensor or property filter
+includes bounded `source_feedback` from one index snapshot. `observed` means
+the filter combination was seen at the replay clock; `not_observed` means it
+was not seen in a complete index; `unknown` means neither could be established
+(truncated or unusable index). An index at another clock yields `unknown`,
+`complete: false` and no sources, so sources first observed after the
+conversation clock never leak. The source list has at most eight entries,
+ranked by similarity to the supplied identifiers, and `complete: false`
+indicates a partial list. The list covers only observations visible at the
+replay clock, not the home sensor inventory.
+
+When that feedback is `not_observed`, the requested
+`sensor_uri` or `property` is treated as a guessed identifier rather than
+empty data, even when the list holds only the eight most similar sources:
+history, `latest`, `changes` and `summary` lookups return
+`invalid_arguments` with the bounded `source_feedback`. The reason says this
+is a wrong identifier, not missing data, and asks for a retry with an exact
+`sensor_uri` and `property` from the listed sources. It does not prove the home
+lacks such a device. An observed filter with an empty window, or `unknown`
+feedback, stays `no_data`.
+
+When the Home Simulator rejects a `get_context` `entity_uri` as not present,
+the result stays `invalid_arguments` and gains `candidates` (`uri`, `label` and
+type IRIs), and the reason says to copy one `uri` exactly. The candidates come
+from the unfiltered listing, paged with `limit: 50` and `next_offset` up to
+eight pages (at most 400 entities, fewer when pages are short); `listed_entities` counts the unique entities read.
+The whole feedback stays within 12,000 JSON characters. Similar matches
+appear first, ranked by identifier and label. If every candidate fits, the
+rest follow in listing order. Otherwise `candidates_truncated` is true and
+selection balances similarity with the existing type-diverse fallback: type
+groups (including an untyped group, `type: null`) are visited rarest first with
+type-IRI tie-breaking, one candidate per group per round, with no hard-coded
+class names. `included_candidates` and `type_counts` (`listed`, `included`,
+`omitted` per type membership, so multi-typed entities count in each type)
+report the omissions. `listing_complete: false` separately marks an incomplete
+scan (page cap, an unusable `next_offset` or an unreadable later page), with
+`listing_incomplete_reason` and, where known, `listing_next_offset`; earlier
+candidates are kept and omitted entities are not reported as absent. Truncated
+or incomplete feedback includes a `continuation` to omit `entity_uri` and page
+the ordinary listing by `offset` and `next_offset`. If the first listing page
+cannot be read, the original refusal is returned unchanged; other refusals,
+entity reads and listings are unchanged.
+
+Both rejections include `suggested` only for a single clear best match (for
+`get_context`, from a complete listing). On a tie, ask the resident or check each candidate rather
+than choosing one automatically. The adapter never runs a corrected call on
+the companion's behalf.
+
 Calls use the ordinary four-second tool timeout and repeat-call budget. Tool
 parameters allow at most 50 rows, ontology queries at most 8,000 characters, and
 model-facing results at most 16,000 JSON characters, with a `truncated` marker
@@ -367,7 +514,7 @@ and continuation metadata where supported. Oversized bridge responses (over
 not an empty home; server warnings are limited to one per minute. Simulator
 validation errors report `invalid_arguments`. If the clock cannot be read, the
 prompt says the Home Simulator is unavailable instead of inventing a time.
-The server calls only `/clock` and the five fixed tool paths; it follows no
+The server calls only `/clock`, `/observations/latest` and the five fixed tool paths; it follows no
 redirects and exposes no coordinator, replay-advance or mutation capability.
 
 ### Read-only email (task 0072, mock-only)

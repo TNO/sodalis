@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { callHomeSimulator, connectHomeSimulator, HomeSimulatorToolError, type HomeSimulatorConnection } from "./client.js";
+import { CatchingUpError, createLatestReadingIndex } from "./latest-readings.js";
 import type { SessionHandoff } from "./session.js";
 
 const READ_TOOLS = new Set(["query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda"]);
@@ -53,6 +54,8 @@ export async function startHomeSimulatorBridge(options: BridgeOptions): Promise<
   const host = resolveBridgeHost(options.host);
   const client = await connectHomeSimulator({ ...options.handoff, role: "avatar", launch: options.launch });
   let closing = false;
+  const index = createLatestReadingIndex((name, args) => callHomeSimulator(client, name, args));
+  index.warm();
   client.onClose(() => {
     if (!closing) (options.warn ?? console.warn)("Home Simulator avatar child exited; bridge unavailable.");
   });
@@ -63,7 +66,7 @@ export async function startHomeSimulatorBridge(options: BridgeOptions): Promise<
     }
     const path = request.url ?? "";
     const tool = path.startsWith("/tools/") ? path.slice(7) : "";
-    if (path !== "/health" && path !== "/clock" && !READ_TOOLS.has(tool)) {
+    if (path !== "/health" && path !== "/clock" && path !== "/observations/latest" && !READ_TOOLS.has(tool)) {
       json(response, 404, { error: "not found" });
       return;
     }
@@ -73,8 +76,15 @@ export async function startHomeSimulatorBridge(options: BridgeOptions): Promise<
     }
     if (path === "/health") json(response, 200, { ok: true });
     else if (path === "/clock") {
+      index.warm();
       const session = await callHomeSimulator(client, "get_session");
       json(response, 200, { simulationTime: session.simulation_time });
+    } else if (path === "/observations/latest") {
+      try {
+        json(response, 200, await index.read());
+      } catch (error) {
+        json(response, 503, { error: error instanceof CatchingUpError ? "catching_up" : "unavailable" });
+      }
     } else {
       const chunks: Buffer[] = [];
       let bytes = 0;

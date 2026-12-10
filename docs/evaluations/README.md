@@ -37,6 +37,10 @@ a single place to find conclusions.
 | [Long-term memory](memory.md) | 0048, 0049, 0050, 0051 | Local evaluation complete; Azure ceiling deferred pending configuration and consent |
 | [CI test tiers and code quality tooling](ci-quality-and-tests.md) | 0065, 0066 | Complete |
 | [Companion harness graph retrieval](companion-harness.md) | 0067, 0070 | Provenance-backed offline sensor journey verified; live-model quality/latency unmeasured |
+| [Model-aware harness compatibility](model-harness-compatibility.md) | 0098 (related research) | Research complete; domain recovery prioritized, model-specific uplift unmeasured |
+| [Home Simulator tool-use tuning](home-simulator-tool-use.md) | 0098–0100, 0104–0112 | Rewritten scenario: baseline 33/45; candidates 37/45 (0108–0110), 37/45 (0108–0111) and 38/45 (0112 catalogue: identifiers fully grounded, fewer calls; household presence claim and a weather paging dip remain). Earlier scenario: 3/30 to 21/30; event-first 8/10; expanded 9/12 |
+| [Ontology feedback after an empty SELECT](ontology-empty-result-vocabulary-feedback.md) | 0098, 0111 (related research) | Research complete; vocabulary-only feedback is conditional and untested with a model; deferred from 0111 |
+| [Grounding identifiers in LLM tool use](identifier-grounding-for-tool-use.md) | 0112 (related research) | Research complete; host-built catalogue, ranked rejections and vocabulary check implemented in 0112; measured 38/45 with all identifiers grounded |
 | [MetaHuman and Fab licensing](metahuman-fab-licensing.md) | 0054 | Research note; distribution questions open |
 | [Personal-assistant memory and embodiment for older adults](personal-assistant-memory-and-embodiment.md) | 0039, 0054 | Research complete; implementation and user validation remain |
 | [Pi ecosystem packages for the read-only email and calendar readers](pi-packages-for-account-readers.md) | 0072, 0074 | Research complete; no third-party/provider packages implemented |

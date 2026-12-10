@@ -16,34 +16,34 @@ function setup(state: object = {}) {
   };
 }
 
-it("reuses the deterministic matching dataset and hands off a fresh replay session each launch", async () => {
+function coordinatorCalls(stateDir: string): string[] {
+  const state = JSON.parse(readFileSync(resolve(stateDir, "fixture.json"), "utf8"));
+  return state.calls.filter((call: { role: string }) => call.role === "coordinator")
+    .map((call: { name: string }) => call.name);
+}
+
+it("generates the scenario's dataset on every start and ignores a stale same-name dataset", async () => {
   const options = setup({ datasets: [
-    { dataset_id: "dataset-z", metadata: { plan: "avatar-support" } },
+    { dataset_id: "dataset-0-stale", metadata: { plan: "avatar-support" } },
     { dataset_id: "dataset-other", metadata: { plan: "other" } },
-    { dataset_id: "dataset-a", metadata: { plan: "avatar-support" } },
-  ], jobStatus: "failed" });
+  ] });
   const first = await createReplaySession(options);
   expect(first).toMatchObject({ root: options.root, stateDir: options.stateDir,
-    datasetId: "dataset-a", scenario: "avatar-support" });
+    datasetId: "dataset-avatar-support", scenario: "avatar-support" });
   expect(readSessionHandoff(options.handoffPath)).toEqual(first);
-  expect(JSON.parse(readFileSync(options.handoffPath, "utf8"))).toEqual(first);
   const second = await createReplaySession(options);
+  expect(second.datasetId).toBe("dataset-avatar-support");
   expect(second.sessionId).not.toBe(first.sessionId);
-  expect(second.datasetId).toBe("dataset-a");
   expect(readSessionHandoff(options.handoffPath)).toEqual(second);
+  expect(coordinatorCalls(options.stateDir).filter((name) => name === "generate_dataset")).toHaveLength(2);
 });
 
-it("generates and registers an absent scenario once, waits for completion, then reuses it", async () => {
+it("opens the replay session on the dataset ID returned by the configured scenario's job", async () => {
   const options = { ...setup(), scenario: "another-home" };
-  const first = await createReplaySession(options);
-  expect(first).toMatchObject({ datasetId: "dataset-another-home", scenario: "another-home" });
-  const statePath = resolve(options.stateDir, "fixture.json");
-  const state = JSON.parse(readFileSync(statePath, "utf8"));
-  // A second generation would fail, so success requires reusing the registered dataset.
-  writeFileSync(statePath, JSON.stringify({ ...state, jobStatus: "failed" }));
-  const second = await createReplaySession(options);
-  expect(second.datasetId).toBe(first.datasetId);
-  expect(second.sessionId).not.toBe(first.sessionId);
+  const handoff = await createReplaySession(options);
+  expect(handoff).toMatchObject({ datasetId: "dataset-another-home", scenario: "another-home" });
+  const state = JSON.parse(readFileSync(resolve(options.stateDir, "fixture.json"), "utf8"));
+  expect(state.sessions[handoff.sessionId].dataset_id).toBe("dataset-another-home");
 });
 
 for (const status of ["failed", "interrupted", "cancelled"]) {

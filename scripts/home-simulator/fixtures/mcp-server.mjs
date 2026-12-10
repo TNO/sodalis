@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -10,7 +10,8 @@ const sessionId = argument("--session-id");
 mkdirSync(stateDir, { recursive: true });
 const file = resolve(stateDir, "fixture.json");
 const read = () => existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-const save = (state) => writeFileSync(file, JSON.stringify(state));
+// Atomic, because tests read the state while the bridge's background catch-up may still be writing it.
+const save = (state) => { writeFileSync(`${file}.next`, JSON.stringify(state)); renameSync(`${file}.next`, file); };
 if (role === "avatar" && !read().sessions?.[sessionId]) process.exit(2);
 
 // Batches come from `batchScript` in fixture.json: [{ events, pages, time, reason?, interaction? }].
@@ -71,6 +72,21 @@ function acknowledge(state, args) {
   return receipt;
 }
 
+// Sensor events come from `sensorEvents` in fixture.json: [{ sequence, available, ...payload }].
+// `available` mirrors the simulator's received_at clock; `sensorPageSize` caps the page size.
+function sensorPage(state, args, clock) {
+  const after = args.after_sequence ?? 0;
+  const end = Date.parse(args.end ?? clock);
+  const limit = Math.min(args.limit ?? 250, state.sensorPageSize ?? 1000);
+  const rows = (state.sensorEvents ?? [])
+    .filter((event) => Date.parse(event.available) <= end && event.sequence > after)
+    .sort((left, right) => left.sequence - right.sequence)
+    .map(({ available: _, ...event }) => event);
+  const events = rows.slice(0, limit);
+  return { events, has_more: rows.length > limit,
+    next_after_sequence: events.length ? events.at(-1).sequence : after, through: args.end ?? clock, clock: "received_at" };
+}
+
 function tool(name, args) {
   const state = read();
   state.calls ??= [];
@@ -123,8 +139,7 @@ function tool(name, args) {
     }
     if (name === "get_session") return state.sessions[sessionId];
     const clock = state.sessions[sessionId].simulation_time;
-    if (name === "query_sensor_data") return { events: [], has_more: false,
-      next_after_sequence: args.after_sequence ?? 0, through: clock, clock: "received_at" };
+    if (name === "query_sensor_data") return sensorPage(state, args, clock);
     if (name === "get_context") return { entities: [], has_more: false, next_offset: null, inference: "none" };
     if (name === "query_ontology") return { boolean: true, inference: "none", view: "context" };
     if (name === "query_weather") return { rows: [], has_more: false, next_offset: null,
@@ -143,6 +158,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     result = { protocolVersion: message.params.protocolVersion,
       capabilities: { tools: {} }, serverInfo: { name: `fake-${role}`, version: "1" } };
   } else if (message.method === "tools/call") {
+    const delay = message.params.name === "query_sensor_data" ? read().sensorDelayMs : undefined;
+    if (delay) await new Promise((done) => setTimeout(done, delay));
     try {
       const value = tool(message.params.name, message.params.arguments ?? {});
       result = { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, isError: false };

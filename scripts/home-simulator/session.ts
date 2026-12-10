@@ -36,26 +36,23 @@ export async function createReplaySession(options: ReplaySessionOptions): Promis
   const scenario = options.scenario ?? "avatar-support";
   const coordinator = await connectHomeSimulator({ ...options, root, stateDir, role: "coordinator" });
   try {
-    const list = await callHomeSimulator(coordinator, "list_datasets");
-    const datasets = list.result as { dataset_id: string; metadata: { plan: string } }[];
-    let datasetId = datasets.filter((entry) => entry.metadata.plan === scenario)
-      .map((entry) => entry.dataset_id).sort()[0];
-    if (!datasetId) {
-      const generated = await callHomeSimulator(coordinator, "generate_dataset", { scenario_id: scenario });
-      if (typeof generated.id !== "string") throw new Error("Home Simulator returned no generation job ID.");
-      while (true) {
-        const job = await callHomeSimulator(coordinator, "get_job", { job_id: generated.id });
-        if (job.status === "completed") {
-          const result = job.result as { dataset_id?: string } | undefined;
-          if (!result?.dataset_id) throw new Error(`Home Simulator job ${generated.id} completed without a dataset ID.`);
-          datasetId = result.dataset_id;
-          break;
-        }
-        if (!["queued", "running", "cancelling"].includes(String(job.status))) {
-          throw new Error(`Home Simulator dataset job ${generated.id} ${String(job.status)}: ${String(job.error ?? "generation did not complete")}`);
-        }
-        await sleep(options.pollIntervalMs ?? 2_000);
+    // Always generate: the dataset ID digests its inputs, so an unchanged scenario returns the same dataset,
+    // while a rewritten scenario under the same name can never fall back to a stale registered dataset.
+    const generated = await callHomeSimulator(coordinator, "generate_dataset", { scenario_id: scenario });
+    if (typeof generated.id !== "string") throw new Error("Home Simulator returned no generation job ID.");
+    let datasetId: string;
+    while (true) {
+      const job = await callHomeSimulator(coordinator, "get_job", { job_id: generated.id });
+      if (job.status === "completed") {
+        const result = job.result as { dataset_id?: string } | undefined;
+        if (!result?.dataset_id) throw new Error(`Home Simulator job ${generated.id} completed without a dataset ID.`);
+        datasetId = result.dataset_id;
+        break;
       }
+      if (!["queued", "running", "cancelling"].includes(String(job.status))) {
+        throw new Error(`Home Simulator dataset job ${generated.id} ${String(job.status)}: ${String(job.error ?? "generation did not complete")}`);
+      }
+      await sleep(options.pollIntervalMs ?? 2_000);
     }
     const session = await callHomeSimulator(coordinator, "open_session", { dataset_id: datasetId });
     if (typeof session.session_id !== "string" || !session.session_id) throw new Error("Home Simulator returned no session ID.");
