@@ -156,7 +156,7 @@ them.
 Sodalis has two execution paths: **turn mode** (`COMPANION_HARNESS=off`, also
 used when unset) retains desktop actions and optional consent-based memory;
 **workflow mode** (`COMPANION_HARNESS=pi`) uses an embedded Pi investigation
-loop with read-only home tools, but no desktop actions or long-term memory.
+loop with read-only home tools and optional consent-governed memory, but no desktop actions.
 Both use the same selected model provider and desktop speech facilities.
 The standard `.env.example` enables workflow mode with the simulated home, which
 needs `HOME_SIMULATOR_ROOT` (see [Home Simulator replay tools](#home-simulator-replay-tools));
@@ -222,6 +222,14 @@ operate on deterministic in-memory fixtures only; mock sending never delivers
 real email.
 
 ## Companion workflow (Pi harness)
+
+With the Home Simulator configured, startup context includes full available
+synthetic resident/entity properties, room/sensor IDs, current observed
+readings, the replay clock, today's agenda and weather. Missing/partial sources
+are explicit; required-context budget overflow fails instead of truncating
+profiles. Tools refresh the replay clock before reads, so queries made later
+do not reuse old-clock results. See the
+[context contract and limits](../../docs/architecture/companion-harness.md#household-startup-context-0119).
 
 An opt-in, read-only second path embeds the [Pi](https://pi.dev/) agent SDK
 (`@earendil-works/pi-coding-agent`, pinned to 1.5.0) as a companion that

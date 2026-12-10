@@ -5,6 +5,7 @@ vi.mock("./companionSession.js", () => ({ createCompanionSession: createSession 
 
 import { createCompanionHarnessFromEnv } from "./config.js";
 import { fakeHomeSimulator, SIMULATION_TIME } from "./homeSimulator.test-support.js";
+import type { CompanionSessionOptions } from "./companionSession.js";
 
 describe("configured tools in companion workflows", () => {
   beforeEach(() => {
@@ -101,6 +102,7 @@ describe("configured tools in companion workflows", () => {
       const workflows = await createCompanionHarnessFromEnv({
         COMPANION_HARNESS: "pi", LLM_PROVIDER: "mock", EMAIL_PROVIDER: "mock", HOME_SIMULATOR_BRIDGE_URL: bridge.url,
       });
+
       workflows!.start({ sessionId: "s", workflowId: "w", inputId: "i", messages: [{ role: "user", content: "My mail?" }] }, { onEvent: vi.fn() });
       await vi.waitFor(() => expect(createSession).toHaveBeenCalledOnce());
       expect(createSession.mock.calls[0]![0].tools.map(({ name }: { name: string }) => name)).toEqual([
@@ -109,6 +111,36 @@ describe("configured tools in companion workflows", () => {
       ]);
       workflows!.cancel("w");
     } finally { await bridge.close(); }
+  });
+
+  it("refreshes readings after the replay advances instead of reusing the workflow tool cache", async () => {
+    const bridge = await fakeHomeSimulator();
+    bridge.replies.set("/tools/get_context", { body: { entities: [], has_more: false } });
+    const reading = (value: number, time: string) => ({
+      simulationTime: time, truncated: false, readings: [{
+        sensor_uri: "urn:temperature", target_uri: "urn:room", property: "Temperature", timestamp: time, value,
+      }],
+    });
+    bridge.replies.set("/observations/latest", { body: reading(18, SIMULATION_TIME) });
+    const workflows = await createCompanionHarnessFromEnv({
+      COMPANION_HARNESS: "pi", LLM_PROVIDER: "mock", HOME_SIMULATOR_BRIDGE_URL: bridge.url,
+    });
+    try {
+      workflows!.start({ sessionId: "s", workflowId: "w", inputId: "i", messages: [{ role: "user", content: "Temperature?" }] }, { onEvent: vi.fn() });
+      await vi.waitFor(() => expect(createSession).toHaveBeenCalledOnce());
+      const options = createSession.mock.calls[0]![0] as CompanionSessionOptions;
+      const tool = options.tools.find(({ name }) => name === "query_sensor_data")!;
+      const first = await tool.execute("first", { latest: true }, undefined, undefined, undefined as never);
+      expect(JSON.stringify(first)).toContain('"value\\":18');
+      const later = "2025-02-15T12:00:00Z";
+      bridge.replies.set("/clock", { body: { simulationTime: later } });
+      bridge.replies.set("/observations/latest", { body: reading(22, later) });
+      const second = await tool.execute("second", { latest: true }, undefined, undefined, undefined as never);
+      expect(JSON.stringify(second)).toContain('"value\\":22');
+      const refreshed = await options.refreshContext!();
+      expect(refreshed).toContain(later);
+      expect(refreshed).not.toContain(SIMULATION_TIME);
+    } finally { workflows!.cancel("w"); await bridge.close(); }
   });
 
   it.each(["not a URL", "file:///etc", "https://bridge.test/tools/get_session", "http://user:secret@bridge.test", "http://bridge.test/?tool=advance"])("rejects a bridge setting that is not a fixed HTTP origin: %s", async (url) => {

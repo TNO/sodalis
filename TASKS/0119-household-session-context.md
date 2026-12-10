@@ -1,6 +1,6 @@
 # 0119 Build fresh household session context
 
-Status: open
+Status: done
 Priority: medium
 Subsystem: assistant
 Depends on: none
@@ -94,3 +94,16 @@ delivery remains in 0038; this task is simulator-first.
   Full synthetic profile inclusion was an explicit choice, not a request
   for purpose-based filtering or a new per-session consent dialog.
   Synthetic data does not waive per-run consent for cloud-provider calls.
+- 2026-12-10: Implemented `harness/householdContext.ts` with a source-neutral
+  contract, full paged simulator entity details, latest readings, weather
+  observations, household-local today's agenda, explicit unavailable/partial/
+  conflicting sections, and conservative context-budget failure. Wired it
+  into `harness/config.ts` and host-only context replacement in
+  `companionSession.ts`. Replay tools refresh their clock and scope cached
+  results to that clock, so later reads are not stale workflow-cache hits.
+  Added builder/config behavior tests and documented live-source limitations
+  and upstream data requests in `docs/architecture/companion-harness.md`.
+  `pnpm test`, `pnpm typecheck`, `pnpm build`, and `pnpm docs:build` passed
+  locally. Profile/calendar examples are synthetic contract fixtures, not a
+  claim that a particular live dataset has every field. Automatic session
+  resume consumes the refresh seam in 0118; this task supplies that seam.

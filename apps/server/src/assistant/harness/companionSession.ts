@@ -20,6 +20,12 @@ import { createMemoryTool } from "./memory.js";
  * session, settings or resource files are read or written there.
  */
 const NEUTRAL_CWD = "/";
+const contextRefreshers = new WeakMap<AgentSession, () => Promise<void>>();
+
+/** Host-only refresh before continuation; errors prevent resuming with stale context. */
+export async function refreshCompanionContext(session: AgentSession): Promise<void> {
+  await contextRefreshers.get(session)?.();
+}
 
 export type CompanionModelRequestObservation =
   | {
@@ -36,6 +42,7 @@ async function explicitResources(
   appendSystemPrompt: readonly string[] = [],
   memory?: MemoryService,
   recalls: ReadonlyMap<string, RecallRequest> = new Map(),
+  currentContext?: () => string,
 ): Promise<ResourceLoader> {
   const loader = new DefaultResourceLoader({
     cwd: NEUTRAL_CWD,
@@ -48,11 +55,14 @@ async function explicitResources(
     noContextFiles: true,
     systemPrompt: COMPANION_SYSTEM_PROMPT,
     appendSystemPrompt: [...appendSystemPrompt],
-    extensionFactories: observeModelRequest || memory
+    extensionFactories: observeModelRequest || memory || currentContext
       ? [{
           name: "sodalis-audit",
           hidden: true,
           factory: (pi) => {
+            if (currentContext) pi.on("before_agent_start", () => ({
+              systemPrompt: `${COMPANION_SYSTEM_PROMPT}\n\n${currentContext()}`,
+            }));
             pi.on("context_with_system", async (event) => {
               let messages = event.messages;
               if (memory) {
@@ -124,6 +134,8 @@ export interface CompanionSessionOptions {
   readonly appendSystemPrompt?: readonly string[];
   readonly observeModelRequest?: (observation: CompanionModelRequestObservation) => void;
   readonly memory?: MemoryService;
+  /** Replaces the complete host addendum on an explicitly requested continuation. */
+  readonly refreshContext?: () => Promise<string>;
 }
 
 /** One temporary in-memory Pi session for a single foreground workflow. */
@@ -143,7 +155,9 @@ export async function createCompanionSession(options: CompanionSessionOptions): 
       })
     : undefined;
   const recalls = new Map<string, RecallRequest>();
-  const resourceLoader = await explicitResources(observeModelRequest, settingsManager, options.appendSystemPrompt, options.memory, recalls);
+  let context = options.appendSystemPrompt?.join("\n\n") ?? "";
+  const resourceLoader = await explicitResources(observeModelRequest, settingsManager, options.appendSystemPrompt, options.memory, recalls,
+    options.refreshContext ? () => context : undefined);
   const tools = [...options.tools, ...(options.memory ? [createMemoryTool(options.memory, recalls)] : [])];
   const start = Date.now() - options.history.length;
   options.history.forEach((message, index) => {
@@ -167,5 +181,6 @@ export async function createCompanionSession(options: CompanionSessionOptions): 
     settingsManager,
   });
   sessionReference = session;
+  if (options.refreshContext) contextRefreshers.set(session, async () => { context = await options.refreshContext!(); });
   return session;
 }

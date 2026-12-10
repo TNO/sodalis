@@ -5,7 +5,7 @@ import { createCompanionSession } from "./companionSession.js";
 import { SqliteReadingsReader } from "./externalData.js";
 import { Neo4jHomeGraph } from "./homeGraph.js";
 import { HomeSimulatorBridge } from "./homeSimulator.js";
-import { buildHomeSimulatorAddendum } from "./homeSimulatorCatalogue.js";
+import { buildSimulatorHouseholdContext, renderHouseholdContext } from "./householdContext.js";
 import { createHomeTools } from "./tools.js";
 import { FileCompanionAuditWriter } from "./audit.js";
 import { CompanionWorkflows } from "./workflow.js";
@@ -66,20 +66,37 @@ export async function createCompanionHarnessFromEnv(
     ...options,
     ...(auditEnabled ? { audit: new FileCompanionAuditWriter() } : {}),
     createSession: async ({ history, budget, observeModelRequest, memory }) => {
-      const simulator = bridge ? { bridge, simulationTime: await bridge.readClock() } : undefined;
+      const snapshot = bridge ? await buildSimulatorHouseholdContext(bridge) : undefined;
+      let simulationTime = snapshot?.clock?.now;
+      const simulator = bridge ? {
+        bridge,
+        get simulationTime() { return simulationTime; },
+        refreshClock: async () => { simulationTime = await bridge.readClock(); },
+      } : undefined;
       const emailReader = emailProvider === "mock" ? createMockEmailReader() : undefined;
+      const tools = createHomeTools({
+        ...(simulator ? { simulator } : {}),
+        ...(graph ? { graph } : {}),
+        ...(reader ? { reader } : {}),
+        ...(emailReader ? { emailReader } : {}),
+        budget,
+      });
+      // Bytes conservatively bound tokens, including tool/history/prompt overhead.
+      const contextBudget = model.model.contextWindow - model.model.maxTokens -
+        Buffer.byteLength(JSON.stringify({ history, tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) })) - 16_384;
       return createCompanionSession({
         model,
         ...(memory ? { memory } : {}),
         history,
-        tools: createHomeTools({
-          ...(simulator ? { simulator } : {}),
-          ...(graph ? { graph } : {}),
-          ...(reader ? { reader } : {}),
-          ...(emailReader ? { emailReader } : {}),
-          budget,
-        }),
-        ...(simulator ? { appendSystemPrompt: [await buildHomeSimulatorAddendum(simulator)] } : {}),
+        tools,
+        ...(snapshot && bridge ? {
+          appendSystemPrompt: [renderHouseholdContext(snapshot, contextBudget)],
+          refreshContext: async () => {
+            const current = await buildSimulatorHouseholdContext(bridge);
+            simulationTime = current.clock?.now;
+            return renderHouseholdContext(current, contextBudget);
+          },
+        } : {}),
         ...(observeModelRequest ? { observeModelRequest } : {}),
       });
     },

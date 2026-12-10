@@ -189,9 +189,10 @@ function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-export function createToolRunner(budget: ToolBudget) {
+export function createToolRunner(budget: ToolBudget, scope: () => string = () => "") {
   const previous = new Map<string, unknown>();
   let repeatedCalls = 0;
+  let previousScope = scope();
 
   return async function run<T>(
     name: string,
@@ -200,6 +201,12 @@ export function createToolRunner(budget: ToolBudget) {
     timeoutMs: number,
     execute: (params: T, signal: AbortSignal) => Promise<unknown>,
   ) {
+    const currentScope = scope();
+    if (currentScope !== previousScope) {
+      previous.clear();
+      repeatedCalls = 0;
+      previousScope = currentScope;
+    }
     const key = callKey(name, params);
     if (previous.has(key)) {
       repeatedCalls += 1;
@@ -249,7 +256,7 @@ export interface HomeToolsOptions {
  */
 export function createHomeTools(options: HomeToolsOptions): ToolDefinition[] {
   const now = options.now ?? Date.now;
-  const run = createToolRunner(options.budget);
+  const run = createToolRunner(options.budget, () => options.simulator?.simulationTime ?? "");
 
   const findEntities = defineTool({
     name: "find_entities",

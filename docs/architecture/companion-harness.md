@@ -120,6 +120,41 @@ context, never as a fact source. Tool evidence, audit traces and complete Pi
 transcripts are not ingested. Failures are diagnosed, not invented memories.
 Compaction remains disabled. Conversational forgetting remains separate.
 
+### Household startup context (0119)
+
+With the Home Simulator bridge configured, new sessions receive a complete
+available structured snapshot: entity details/properties (including all
+available synthetic resident fields and supplied topology), directly grounded
+room/sensor groupings, latest observed values/timestamps, today's agenda, and
+weather observations. Entity detail and agenda/weather pages are followed.
+Unavailable, incomplete and conflicting sources are labelled; a collection
+timestamp never makes an old observation current. Unknown room relationships
+stay unresolved rather than becoming an invented floor plan.
+
+The source-neutral `HouseholdContext` contract records source, collection and
+observation/as-of times. Europe/Amsterdam is the simulator adapter's default
+household timezone; the builder accepts another explicit timezone. Local-day
+filtering uses the replay clock, not the wall clock. Full profiles are included
+under the agreed synthetic/signup-consent assumption, separately from
+consent-filtered memory retrieval. All source text is untrusted data.
+
+The context renderer checks a conservative UTF-8-byte token bound against the
+model budget after tool/history/output reservations. Required facts are not
+silently truncated: overflow fails session creation explicitly. Host-requested
+continuation can refresh the entire addendum via `refreshCompanionContext`;
+old addenda are replaced, not accumulated. Simulator tools reread the clock
+and invalidate cached results when it advances, allowing fresh queries during
+long conversations. The older bounded catalogue remains available for replay
+evaluation, but is no longer the production startup snapshot.
+
+Upstream capability requests, if the selected dataset lacks the needed data:
+provide explicit room/connection and sensor-placement properties; full
+synthetic resident profiles with stable IDs; and timezone-aware agenda
+timestamps. Sodalis already requests supported `get_context`, `get_agenda`,
+`query_weather`, and latest-index data. It does not change those separately
+owned tools, infer absent fields, or claim fixture-only fields exist in a live
+dataset. There is no real calendar/account connector in this work.
+
 ## Components and authority
 
 ```mermaid
@@ -1014,13 +1049,15 @@ The desktop workflow path is opt-in and offers no app actions. Existing
 [turn orchestration](../../apps/server/src/assistant/app.ts) retains optional
 memory retrieval/recording through
 [memoryConfig.ts](../../apps/server/src/assistant/memoryConfig.ts).
-The workflow path neither retrieves nor records long-term memory.
+The workflow path shares that optional service through the host-owned Pi
+memory integration described above.
 
 [ADR 0005](../adr/0005-long-term-memory.md) defines SQLite authority, layered
 memory, provenance, retention/deletion, top-level memory consent and separate
 health consent, not per-item approval. Retrieval and asynchronous extraction
-are separate. Connecting these policies to Pi context or compaction is
-unresolved; resident conversation history is not that memory system.
+are separate. Pi refreshes permitted memory in provider context without
+archiving complete transcripts or enabling compaction; resident conversation
+history is not that memory system.
 
 The existing [assistant flow](../../packages/assistant/src/index.ts) executes
 structured actions through
