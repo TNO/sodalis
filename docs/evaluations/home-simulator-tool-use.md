@@ -1037,8 +1037,20 @@ read took 461 ms.
 Task success rose from 37 to 38 of 45 with fewer model calls (98 against
 128). Identifier grounding, the spec's target, went from mostly invented to
 fully grounded. The weather regression involves an unchanged tool, and no
-grounding error caused it. **0112 is promoted** as the new baseline. The
-weather paging regression has not been investigated; the sample is small.
+grounding error caused it. **0112 is promoted** as the new baseline.
+
+An offline check of the recorded audits (no new model calls) points to
+sampling variance in forecast paging, not 0112. All six runs, three for 0111
+and three for 0112, read the same first page (`kind: "forecast"`, `limit: 10`):
+ten rows up to 08:00Z, `has_more: true`, no 11:00Z row. The `query_weather`
+description, schema and adapter path were identical in both. The two failures
+stopped after that page, while the passes read page 2. The same early stop
+already appears in the earlier confirmations: the baseline (`c50039a`) failed
+once that way, and the 3/3 for 0108–0110 (`ef7f2fc`) came from page-1-only
+answers of 12 °C that never returned the noon row. The historical weather
+scores therefore overstate grounded retrieval. The larger 0112 prompt may
+make the general follow-up rule less salient, but three repetitions cannot
+isolate that.
 
 Possible follow-ups, each to be decided separately:
 
