@@ -321,12 +321,101 @@ function latestSensorResults(snapshot: LatestSnapshot, args: Record<string, unkn
     selection: "latest_per_sensor_property" };
 }
 
-function sensorSourceFeedback(snapshot: LatestSnapshot, args: Record<string, unknown>, clock: string): Record<string, unknown> {
+// Identifier similarity for corrective feedback. Compare local names, never shared namespaces.
+const MIN_SUGGESTION_SCORE = 0.5;
+
+function identifierLocalName(identifier: string): string {
+  return identifier.slice(Math.max(identifier.lastIndexOf("/"), identifier.lastIndexOf("#"), identifier.lastIndexOf(":")) + 1);
+}
+
+function similarityTokens(text: string): string[] {
+  return text.normalize("NFKC").replace(/([\p{Ll}\d])(\p{Lu})/gu, "$1 $2").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/** Levenshtein distance with an early exit when even the best prefix is outside the tolerance. */
+function withinEditDistance(left: string, right: string, tolerance: number): boolean {
+  if (Math.abs(left.length - right.length) > tolerance) return false;
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i += 1) {
+    const row = [i];
+    let best = i;
+    for (let j = 1; j <= right.length; j += 1) {
+      const distance = Math.min(row[j - 1]! + 1, previous[j]! + 1, previous[j - 1]! + Number(left[i - 1] !== right[j - 1]));
+      row.push(distance);
+      best = Math.min(best, distance);
+    }
+    if (best > tolerance) return false;
+    previous = row;
+  }
+  return previous[right.length]! <= tolerance;
+}
+
+function textSimilarity(left: string, right: string): number {
+  const a = similarityTokens(left);
+  const b = similarityTokens(right);
+  if (a.length === 0 || b.length === 0) return 0;
+  if (a.join("") === b.join("")) return 1;
+  const tokens = [...new Set(a)];
+  const remaining = new Set(b);
+  const total = tokens.length + remaining.size;
+  const unmatched = tokens.filter((token) => !remaining.delete(token));
+  let overlap = tokens.length - unmatched.length;
+  for (const token of unmatched) {
+    const close = [...remaining].find((other) => {
+      const length = Math.min(token.length, other.length);
+      return length >= 4 && withinEditDistance(token, other, length >= 7 ? 2 : 1);
+    });
+    if (close !== undefined) {
+      overlap += 0.75;
+      remaining.delete(close);
+    }
+  }
+  return 2 * overlap / total;
+}
+
+function rankBySimilarity<T>(candidates: T[], score: (candidate: T) => number) {
+  return candidates.map((candidate) => ({ candidate, score: score(candidate) })).sort((a, b) => b.score - a.score);
+}
+
+const AMBIGUOUS_RETRY = "Ask the resident or query each candidate before answering.";
+
+function tiedBest(ranked: { score: number }[]): boolean {
+  const [first, second] = ranked;
+  return first !== undefined && second !== undefined && first.score > 0 && first.score === second.score;
+}
+
+function clearBest<T>(ranked: { candidate: T; score: number }[]): T | undefined {
+  const [first, second] = ranked;
+  return first && first.score > MIN_SUGGESTION_SCORE && (!second || first.score > second.score) ? first.candidate : undefined;
+}
+
+type SensorSourceCandidate = Pick<Reading, "sensor_uri" | "target_uri" | "property">;
+type SensorSourceFeedback = {
+  scope: string;
+  complete: boolean;
+  filter_observation: "observed" | "not_observed" | "unknown";
+  sources: SensorSourceCandidate[];
+};
+
+function sensorSourceSimilarity(source: SensorSourceCandidate, args: Record<string, unknown>): number {
+  // target_uri is not a filter; a guess intended for sensor_uri may instead name its observed target.
+  const identifier = typeof args.sensor_uri === "string" ? identifierLocalName(args.sensor_uri) : undefined;
+  const property = typeof args.property === "string" ? args.property : undefined;
+  const identifierScore = identifier === undefined ? 0 : Math.max(
+    textSimilarity(identifier, identifierLocalName(source.sensor_uri)),
+    textSimilarity(identifier, identifierLocalName(source.target_uri)),
+  );
+  const propertyScore = property === undefined ? 0 :
+    property === source.property ? 1 : 0.75 * textSimilarity(property, source.property);
+  return (identifierScore + propertyScore) / (Number(identifier !== undefined) + Number(property !== undefined) || 1);
+}
+
+function sensorSourceFeedback(snapshot: LatestSnapshot, args: Record<string, unknown>, clock: string): SensorSourceFeedback {
   const scope = "Sensors and properties observed up to the replay clock; not a declared device inventory.";
   if (snapshot.status !== "ok" || snapshot.simulationTime !== clock) {
     return { scope, complete: false, filter_observation: "unknown", sources: [] };
   }
-  const sources = new Map<string, Record<string, string>>();
+  const sources = new Map<string, SensorSourceCandidate>();
   let usable = true;
   for (const reading of snapshot.readings) {
     if (reading.sensor_uri.length > 300 || reading.target_uri.length > 300 || reading.property.length > 300) {
@@ -336,34 +425,44 @@ function sensorSourceFeedback(snapshot: LatestSnapshot, args: Record<string, unk
     const item = { sensor_uri: reading.sensor_uri, target_uri: reading.target_uri, property: reading.property };
     sources.set(JSON.stringify(item), item);
   }
-  const related = (item: Record<string, string>) => item.sensor_uri === args.sensor_uri || item.property === args.property;
-  const list = [...sources.values()].sort((a, b) => Number(related(b)) - Number(related(a)));
+  const list = [...sources.values()];
   const certain = usable && !snapshot.truncated;
   return {
     scope, complete: certain && list.length <= 8,
     filter_observation: snapshot.readings.some((reading) => matches(reading, args)) ? "observed" : certain ? "not_observed" : "unknown",
-    sources: list.slice(0, 8),
+    sources: list,
   };
 }
 
-const UNKNOWN_SENSOR_REASON = "No reading with this sensor_uri and property was observed up to the replay clock, so the identifier is likely guessed. Copy sensor_uri and property exactly from source_feedback.sources, or omit them to discover sensors. This does not prove the home lacks such a device.";
+const UNKNOWN_SENSOR_REASON = "Wrong identifier, not missing data. This filter was not observed up to the replay clock.";
+const SENSOR_CAVEAT = "This does not prove the home lacks such a device.";
 
 /**
  * Explains an empty filtered lookup with bounded source feedback. When the complete feedback shows the
  * identifiers were never observed, the lookup is a wrong argument, not empty data.
  */
 function withBoundedSensorFeedback(
-  result: Record<string, unknown>, feedback: Record<string, unknown>,
+  result: Record<string, unknown>, allFeedback: SensorSourceFeedback, args: Record<string, unknown>,
 ): Record<string, unknown> {
-  const combine = (sourceFeedback: Record<string, unknown>) =>
-    sourceFeedback.complete === true && sourceFeedback.filter_observation === "not_observed"
-      ? { status: "invalid_arguments", reason: UNKNOWN_SENSOR_REASON, source_feedback: sourceFeedback }
-      : { ...result, source_feedback: sourceFeedback };
+  const ranked = rankBySimilarity(allFeedback.sources, (item) => sensorSourceSimilarity(item, args));
+  const feedback = { ...allFeedback, sources: ranked.slice(0, 8).map(({ candidate }) => candidate) };
+  const combine = (sourceFeedback: SensorSourceFeedback) => {
+    if (!sourceFeedback.complete || sourceFeedback.filter_observation !== "not_observed") {
+      return { ...result, source_feedback: sourceFeedback };
+    }
+    const suggested = clearBest(ranked);
+    const retry = suggested
+      ? "Copy sensor_uri and property exactly from suggested and retry."
+      : sourceFeedback.sources.length > 0
+        ? `Copy sensor_uri and property exactly from source_feedback.sources to retry. ${tiedBest(ranked) ? AMBIGUOUS_RETRY : ""}`.trimEnd()
+        : "Retry without sensor_uri and property to discover sensors.";
+    return { status: "invalid_arguments", reason: `${UNKNOWN_SENSOR_REASON} ${retry} ${SENSOR_CAVEAT}`,
+      source_feedback: sourceFeedback, ...(suggested ? { suggested } : {}) };
+  };
   let combined: Record<string, unknown> = combine(feedback);
   if (JSON.stringify(combined).length <= 16_000) return combined;
 
-  const sources = Array.isArray(feedback.sources) ? feedback.sources : [];
-  const retained = [...sources];
+  const retained = [...feedback.sources];
   while (retained.length > 0) {
     retained.pop();
     combined = combine({
@@ -556,20 +655,32 @@ function diverseOrder(entities: ContextCandidate[]): ContextCandidate[] {
 
 /** Adds copyable entities from the unfiltered listing to a rejected entity_uri, or keeps the original refusal. */
 async function withContextCandidates(
-  bridge: HomeSimulatorBridge, refusal: { status: "invalid_arguments"; reason: string }, signal: AbortSignal,
+  bridge: HomeSimulatorBridge, refusal: { status: "invalid_arguments"; reason: string }, entityUri: string, signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
   if (!/not present/i.test(refusal.reason)) return refusal;
   const scan = await scanContext(bridge, signal);
   if (!scan || scan.entities.length === 0) return refusal;
-  const position = new Map(scan.entities.map((entity, index) => [entity.uri, index]));
+  const guess = identifierLocalName(entityUri);
+  const ranked = rankBySimilarity(scan.entities, ({ uri, label }) => Math.max(
+    textSimilarity(guess, identifierLocalName(uri)),
+    textSimilarity(guess, label === uri ? identifierLocalName(uri) : label),
+  ));
+  const matches = ranked.filter(({ score }) => score > 0).map(({ candidate }) => candidate);
+  const matchingUris = new Set(matches.map(({ uri }) => uri));
+  const best = scan.complete ? clearBest(ranked) : undefined;
   const groups = typeGroups(scan.entities);
   const feedback = (included: ContextCandidate[]): Record<string, unknown> => {
     const truncated = included.length < scan.entities.length;
+    const uris = new Set(included.map(({ uri }) => uri));
+    const suggested = best && uris.has(best.uri) ? best : undefined;
+    const retry = suggested ? "Copy the uri from suggested as entity_uri and retry."
+      : `Copy one uri exactly from candidates as entity_uri to retry; types show what each entity is.${tiedBest(ranked) ? ` ${AMBIGUOUS_RETRY}` : ""}`;
     const result: Record<string, unknown> = {
       status: "invalid_arguments",
-      reason: `${refusal.reason} Copy one uri exactly from candidates as entity_uri; types show what each entity is.` +
-        (truncated || !scan.complete ? " Entities missing from candidates are not known to be absent." : ""),
-      candidates: [...included].sort((a, b) => position.get(a.uri)! - position.get(b.uri)!),
+      reason: `Wrong identifier, not missing data. ${refusal.reason} ${retry}` +
+        " Entities missing from candidates are not known to be absent.",
+      candidates: [...matches.filter(({ uri }) => uris.has(uri)), ...included.filter(({ uri }) => !matchingUris.has(uri))],
+      ...(suggested ? { suggested } : {}),
       candidates_truncated: truncated, listing_complete: scan.complete, listed_entities: scan.entities.length,
     };
     if (!scan.complete) {
@@ -577,7 +688,6 @@ async function withContextCandidates(
       if (scan.nextOffset !== undefined) result.listing_next_offset = scan.nextOffset;
     }
     if (truncated) {
-      const uris = new Set(included.map(({ uri }) => uri));
       const counts: Record<string, unknown>[] = [];
       let size = 0;
       for (const { type, members } of groups) {
@@ -597,9 +707,20 @@ async function withContextCandidates(
   const fits = (included: ContextCandidate[]) => JSON.stringify(feedback(included)).length <= CANDIDATE_BUDGET;
   if (fits(scan.entities)) return feedback(scan.entities);
   const included: ContextCandidate[] = [];
-  for (const candidate of diverseOrder(scan.entities)) {
-    if (!fits([...included, candidate])) break;
-    included.push(candidate);
+  // Give both ranked matches and the rare-type round-robin room in the bounded result.
+  const selected = new Set<string>();
+  const queues = [matches, diverseOrder(scan.entities)].map((order) => order.values());
+  for (;;) {
+    let added = false;
+    for (const queue of queues) {
+      let next = queue.next();
+      while (!next.done && selected.has(next.value.uri)) next = queue.next();
+      if (next.done || !fits([...included, next.value])) continue;
+      included.push(next.value);
+      selected.add(next.value.uri);
+      added = true;
+    }
+    if (!added) break;
   }
   return included.length === 0 ? refusal : feedback(included);
 }
@@ -645,7 +766,7 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
             const snapshot = await source.bridge.readLatest(callSignal);
             const result = latestSensorResults(snapshot, args, clock);
             return result.status === "no_data" && filtered
-              ? withBoundedSensorFeedback(result, sensorSourceFeedback(snapshot, args, clock))
+              ? withBoundedSensorFeedback(result, sensorSourceFeedback(snapshot, args, clock), args)
               : result;
           }
           delete args.latest;
@@ -661,15 +782,15 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
             if (scan.status !== "ok") return scan;
             const result = windowResult(scan.events, args);
             return result.status === "no_data" && filtered
-              ? withBoundedSensorFeedback(result, sensorSourceFeedback(await source.bridge.readLatest(callSignal), args, clock))
+              ? withBoundedSensorFeedback(result, sensorSourceFeedback(await source.bridge.readLatest(callSignal), args, clock), args)
               : result;
           }
           delete args.changes;
           delete args.summary;
         }
         const result = await source.bridge.call(name, args, callSignal);
-        if (name === "get_context" && result.status === "invalid_arguments" && args.entity_uri !== undefined) {
-          return withContextCandidates(source.bridge, { status: "invalid_arguments", reason: result.reason }, callSignal);
+        if (name === "get_context" && result.status === "invalid_arguments" && typeof args.entity_uri === "string") {
+          return withContextCandidates(source.bridge, { status: "invalid_arguments", reason: result.reason }, args.entity_uri, callSignal);
         }
         if (result.status !== "ok") return result;
         const data = name === "query_sensor_data"
@@ -679,7 +800,7 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
         if (name === "query_sensor_data" && bounded.status === "no_data" &&
             (args.sensor_uri !== undefined || args.property !== undefined)) {
           return withBoundedSensorFeedback(bounded,
-            sensorSourceFeedback(await source.bridge.readLatest(callSignal), args, source.simulationTime));
+            sensorSourceFeedback(await source.bridge.readLatest(callSignal), args, source.simulationTime), args);
         }
         return name === "query_sensor_data" && bounded.has_more === true
           ? { ...bounded, partial_evidence: PARTIAL_EVIDENCE_REASON }

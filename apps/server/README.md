@@ -438,27 +438,29 @@ was not seen in a complete index; `unknown` means neither could be established
 (truncated or unusable index). An index at another clock yields `unknown`,
 `complete: false` and no sources, so sources first observed after the
 conversation clock never leak. The source list has at most eight entries,
-related sources first, and `complete: false` indicates a partial list. It
-covers only observations visible at the replay clock, not the home sensor
-inventory.
+ranked by similarity to the supplied identifiers, and `complete: false`
+indicates a partial list. The list covers only observations visible at the
+replay clock, not the home sensor inventory.
 
 When that feedback is `complete` and `not_observed`, the requested
 `sensor_uri` or `property` is treated as a guessed identifier rather than
 empty data: history, `latest`, `changes` and `summary` lookups return
-`invalid_arguments` with the bounded `source_feedback` and a reason to copy
-`sensor_uri` and `property` exactly from its sources, noting that this does not
-prove the home lacks such a device. An observed filter with an empty window,
-or incomplete feedback, stays `no_data`.
+`invalid_arguments` with the bounded `source_feedback`. The reason says this
+is a wrong identifier, not missing data, and asks for a retry with an exact
+`sensor_uri` and `property` from the listed sources. It does not prove the home
+lacks such a device. An observed filter with an empty window, or incomplete
+feedback, stays `no_data`.
 
 When the Home Simulator rejects a `get_context` `entity_uri` as not present,
 the result stays `invalid_arguments` and gains `candidates` (`uri`, `label` and
 type IRIs), and the reason says to copy one `uri` exactly. The candidates come
 from the unfiltered listing, paged with `limit: 50` and `next_offset` up to
 eight pages (at most 400 entities, fewer when pages are short); `listed_entities` counts the unique entities read.
-The whole feedback stays within 12,000 JSON characters. If every candidate
-fits, all are returned in listing order. Otherwise `candidates_truncated` is
-true and a deterministic, type-diverse subset is returned: type groups
-(including an untyped group, `type: null`) are visited rarest first with
+The whole feedback stays within 12,000 JSON characters. Similar matches
+appear first, ranked by identifier and label. If every candidate fits, the
+rest follow in listing order. Otherwise `candidates_truncated` is true and
+selection balances similarity with the existing type-diverse fallback: type
+groups (including an untyped group, `type: null`) are visited rarest first with
 type-IRI tie-breaking, one candidate per group per round, with no hard-coded
 class names. `included_candidates` and `type_counts` (`listed`, `included`,
 `omitted` per type membership, so multi-typed entities count in each type)
@@ -470,6 +472,11 @@ or incomplete feedback includes a `continuation` to omit `entity_uri` and page
 the ordinary listing by `offset` and `next_offset`. If the first listing page
 cannot be read, the original refusal is returned unchanged; other refusals,
 entity reads and listings are unchanged.
+
+Both rejections include `suggested` only for a single clear best match from
+complete feedback. On a tie, ask the resident or check each candidate rather
+than choosing one automatically. The adapter never runs a corrected call on
+the companion's behalf.
 
 Calls use the ordinary four-second tool timeout and repeat-call budget. Tool
 parameters allow at most 50 rows, ontology queries at most 8,000 characters, and

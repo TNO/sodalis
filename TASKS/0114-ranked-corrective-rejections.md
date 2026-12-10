@@ -1,6 +1,6 @@
 # 0114 Rank corrective rejections and suggest a single best retry
 
-Status: ready
+Status: done
 Triage: ready-for-agent
 Priority: high
 Subsystem: assistant
