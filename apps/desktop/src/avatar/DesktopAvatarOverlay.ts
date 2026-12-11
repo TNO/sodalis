@@ -378,7 +378,7 @@ export const DesktopAvatarOverlay =
     const createSpeechInput = (): SpeechInputController =>
       createSpeechInputController({
         detector: createEnergyVoiceActivityDetector(),
-        minSegmentDurationMs: 200,
+        minSegmentDurationMs: 0,
         onStateChange(state: Readonly<SpeechInputState>) {
           const active = state.status === "listening";
           if (state.status === "error") cancelRecognition();

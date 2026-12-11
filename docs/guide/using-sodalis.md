@@ -21,9 +21,10 @@ Choose **Microfoon starten** or hold **Houd ingedrukt om te spreken**, allow mic
 when the browser asks, and speak. The dots glow warmly while listening and
 animate differently while speaking. The interface shows the listening state,
 transcript, and response. Microphone permission is requested on activation,
-not just because the desktop was opened. Very brief sounds are discarded, but
-energy-based detection cannot reliably distinguish every cough or background
-sound from speech and can also miss very short words.
+not just because the desktop was opened. Short answers are sent for recognition
+when speech is detected, but energy-based detection can still miss quiet or
+very short words and cannot reliably distinguish coughs or background sounds
+from speech.
 
 Choose **Instellingen** on the desktop, or open `http://127.0.0.1:4176/setup`, to
 find the Assistant sidebar.
