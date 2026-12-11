@@ -56,17 +56,27 @@ it("never opens a replay session when compose fails", async () => {
 it("reads the gateway of the configured stack network before choosing a blank bridge host", () => {
   const selection = { root: "/unused", scenario: "avatar-support", bridgePort: 8095, bridgeHost: "" };
   const networks: string[] = [];
-  expect(() => resolveHomeSimulatorBridge(selection, { EXTERNAL_NETWORK_NAME: "stack-net" }, (network) => {
+  const environment = { EXTERNAL_NETWORK_NAME: "stack-net", DOCKER_HOST: "unix:///podman.sock" };
+  expect(() => resolveHomeSimulatorBridge(selection, environment, (network, receivedEnvironment) => {
     networks.push(network);
+    expect(receivedEnvironment.DOCKER_HOST).toBe("unix:///podman.sock");
     return undefined;
-  })).toThrow(/cannot reach/);
+  }, { platform: "linux", addresses: ["127.0.0.1"] })).toThrow(/cannot reach/);
   expect(networks).toEqual(["stack-net"]);
 });
 
 it("stops stack:up when the bridge would bind to loopback, which the ai container cannot reach", () => {
   const selection = { root: "/unused", scenario: "avatar-support", bridgePort: 8095, bridgeHost: "" };
-  expect(() => resolveHomeSimulatorBridge(selection, {}, () => undefined)).toThrow(/cannot reach/);
-  expect(() => resolveHomeSimulatorBridge({ ...selection, bridgeHost: "127.0.0.1" }, {}, () => "172.19.0.1")).toThrow(/cannot reach/);
+  const linux = { platform: "linux" as const, addresses: ["127.0.0.1"] };
+  expect(() => resolveHomeSimulatorBridge(selection, {}, () => undefined, linux)).toThrow(/cannot reach/);
+  expect(() => resolveHomeSimulatorBridge({ ...selection, bridgeHost: "127.0.0.1" }, {}, () => "172.19.0.1", linux)).toThrow(/cannot reach/);
+});
+
+it.each([undefined, "10.89.11.1"])("uses host-loopback forwarding on macOS with gateway %s", (gateway) => {
+  const selection = { root: "/unused", scenario: "avatar-support", bridgePort: 8095, bridgeHost: "" };
+  expect(resolveHomeSimulatorBridge(selection, {}, () => gateway, {
+    platform: "darwin", addresses: ["127.0.0.1", "192.168.1.2"],
+  })).toEqual({ host: "127.0.0.1", url: "http://host.docker.internal:8095" });
 });
 
 it("uses the explicit private bridge host in the container URL", () => {
