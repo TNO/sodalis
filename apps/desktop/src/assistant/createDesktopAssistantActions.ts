@@ -101,6 +101,23 @@ function calendarCreateInput(args: Readonly<Record<string, unknown>>): CalendarE
   return event;
 }
 
+function calendarSummary(event: Partial<CalendarEventInput>): string {
+  const date = (value: string) => new Intl.DateTimeFormat("nl-NL", {
+    day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+  }).format(new Date(`${value}T00:00:00Z`));
+  const fields: string[] = [];
+  if (event.title !== undefined) fields.push(`Onderwerp: ${event.title}`);
+  if (event.date !== undefined) fields.push(`Datum: ${date(event.date)}`);
+  if (event.time !== undefined) fields.push(`Begintijd: ${event.time}`);
+  if (event.endDate !== undefined) fields.push(`Einddatum: ${date(event.endDate)}`);
+  if (event.endTime !== undefined) fields.push(`Eindtijd: ${event.endTime}`);
+  if (event.location !== undefined) fields.push(`Locatie: ${event.location || "geen"}`);
+  if (event.participants !== undefined) fields.push(`Met: ${event.participants || "niemand opgegeven"}`);
+  if (event.notes !== undefined) fields.push(`Aantekeningen: ${event.notes || "geen"}`);
+  if (event.reminder !== undefined) fields.push(`Herinnering: ${event.reminder ? "aan" : "uit"}`);
+  return fields.join("\n");
+}
+
 const calendarFields = {
   title: stringProperty("Event title.", 150),
   date: stringProperty("Local calendar date in YYYY-MM-DD format.", 10),
@@ -333,8 +350,8 @@ export function createDesktopAssistantActionRuntime(
           risk: "external-effect",
           requiresConfirmation: true,
           inputSchema: objectSchema(calendarFields, ["title", "date", "time"]),
-          confirmationPhrase: "confirm calendar",
-          confirmationSummary: (args) => `Afspraak toevoegen: ${JSON.stringify(calendarCreateInput(args))}`,
+          confirmationPhrase: "bevestig afspraak",
+          confirmationSummary: (args) => `Afspraak toevoegen:\n${calendarSummary(calendarCreateInput(args))}`,
           execute: async (args) => {
             const { notes: _notes, ...event } = await calendar.createEvent(calendarCreateInput(args));
             return JSON.stringify(event);
@@ -351,11 +368,11 @@ export function createDesktopAssistantActionRuntime(
             revision: stringProperty("Revision returned by calendar.read.", 64),
             ...calendarFields,
           }, ["eventId", "eventTitle", "revision"]),
-          confirmationPhrase: "confirm calendar",
+          confirmationPhrase: "bevestig afspraak",
           confirmationSummary: (args) => {
             const changes = calendarChanges(args);
             if (!Object.keys(changes).length) throw new Error("Geef minimaal één wijziging op.");
-            return `Afspraak "${stringArgument(args, "eventTitle")}" (${stringArgument(args, "eventId")}) wijzigen: ${JSON.stringify(changes)}`;
+            return `Afspraak "${stringArgument(args, "eventTitle")}" (${stringArgument(args, "eventId")}) wijzigen:\n${calendarSummary(changes)}`;
           },
           execute: async (args) => {
             const changes = calendarChanges(args);

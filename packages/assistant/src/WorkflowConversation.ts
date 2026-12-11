@@ -411,7 +411,7 @@ export class WorkflowConversationOrchestrator {
         return;
       }
       action.confirmationId = result.pending.id;
-      const prompt = `${result.message} To approve by voice, say "${result.pending.confirmationPhrase}".`;
+      const prompt = `${result.message}\nZeg "${result.pending.confirmationPhrase}" om te bevestigen.`;
       this.update({ state: "awaiting-confirmation", assistantText: prompt, pendingConfirmation: result.pending, error: undefined });
       void this.speak(prompt).then(() => {
         if (this.activeAction === action && action.confirmationId && !this.utterancePending)

@@ -345,7 +345,7 @@ export class ConversationOrchestrator {
         turn.abortController.signal.throwIfAborted();
         if (actionResult.status === "confirmation-required") {
           pendingConfirmation = actionResult.pending;
-          assistantText = `${actionResult.message} To approve by voice, say "${actionResult.pending.confirmationPhrase}".`;
+          assistantText = `${actionResult.message}\nZeg "${actionResult.pending.confirmationPhrase}" om te bevestigen.`;
         } else {
           assistantText = actionResult.message;
         }
@@ -459,7 +459,7 @@ export class ConversationOrchestrator {
     if (result.status === "confirmation-required") {
       this.update({
         state: "awaiting-confirmation",
-        assistantText: `${result.message} To approve by voice, say "${result.pending.confirmationPhrase}".`,
+        assistantText: `${result.message}\nZeg "${result.pending.confirmationPhrase}" om te bevestigen.`,
         pendingConfirmation: result.pending,
         error: undefined,
       });

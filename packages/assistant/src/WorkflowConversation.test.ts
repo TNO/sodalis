@@ -348,6 +348,44 @@ describe("workflow conversation", () => {
     conversation.cancelTurn(true);
   });
 
+  it("explains appointment confirmation in Dutch and accepts the stated phrase", async () => {
+    const execute = vi.fn(async () => "Afspraak opgeslagen.");
+    const runtime = createAssistantActionRuntime([{
+      id: "calendar.create", description: "Create", risk: "external-effect", requiresConfirmation: true,
+      inputSchema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+      confirmationPhrase: "bevestig afspraak", confirmationSummary: ({ title }) => `Afspraak toevoegen: ${title}`, execute,
+    }]);
+    const { conversation, workflows, spoken } = setup([], runtime);
+    await conversation.submitUserMessage("Maak een afspraak.");
+    workflows[0]!.action("calendar.create", { title: "Bingo" });
+    await vi.waitFor(() => expect(spoken).toHaveLength(1));
+    expect(spoken[0]).toContain("Zeg");
+    expect(spoken[0]).toContain("bevestig afspraak");
+    expect(spoken[0]).not.toContain("To approve");
+    await conversation.submitUserMessage("Bevestig afspraak.");
+    expect(execute).toHaveBeenCalledExactlyOnceWith({ title: "Bingo" });
+    conversation.cancelTurn(true);
+  });
+
+  it("cancels a proposed appointment when the resident says annuleer", async () => {
+    const execute = vi.fn(async () => "Afspraak opgeslagen.");
+    const runtime = createAssistantActionRuntime([{
+      id: "calendar.create", description: "Create", risk: "external-effect", requiresConfirmation: true,
+      inputSchema: { type: "object", properties: {} },
+      confirmationPhrase: "bevestig afspraak", confirmationSummary: () => "Afspraak toevoegen: Bingo", execute,
+    }]);
+    const { conversation, workflows, client } = setup([], runtime);
+    await conversation.submitUserMessage("Maak een afspraak.");
+    workflows[0]!.action("calendar.create", {});
+    await vi.waitFor(() => expect(conversation.state.pendingConfirmation).toBeDefined());
+    await conversation.submitUserMessage("Annuleer.");
+    expect(execute).not.toHaveBeenCalled();
+    expect(client.actionResult).toHaveBeenCalledWith(expect.any(String), "session-1", "request-1",
+      expect.objectContaining({ status: "cancelled" }));
+    expect(client.steer).not.toHaveBeenCalled();
+    conversation.cancelTurn(true);
+  });
+
   it("revokes a pending confirmation on server cancellation and refuses unsupported actions", async () => {
     const execute = vi.fn(async () => "Sent.");
     const runtime = createAssistantActionRuntime([{

@@ -12,7 +12,7 @@ export function createConversationTrace(onChange: () => void) {
   let omitted = 0;
   let generation = 0;
   let size = 0;
-  const maxSize = 2_000_000;
+  const maxSize = 20_000_000;
   return {
     enabled: () => enabled,
     entries: () => entries,
@@ -30,7 +30,7 @@ export function createConversationTrace(onChange: () => void) {
         if (details.length > 1_000_000) {
           omitted += 1;
         } else {
-          while (entries.length && (entries.length >= 200 || size + details.length > maxSize)) {
+          while (entries.length && (entries.length >= 2_000 || size + details.length > maxSize)) {
             size -= entries.shift()!.details.length;
             omitted += 1;
           }

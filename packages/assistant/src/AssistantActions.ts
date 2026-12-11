@@ -90,7 +90,7 @@ const HIGH_RISK_ACTIONS = new Set<AppActionRisk>([
   "external-effect",
   "destructive",
 ]);
-const CANCELLATION_PHRASES = new Set(["cancel", "cancel action"]);
+const CANCELLATION_PHRASES = new Set(["cancel", "cancel action", "annuleer"]);
 let fallbackConfirmationSequence = 0;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

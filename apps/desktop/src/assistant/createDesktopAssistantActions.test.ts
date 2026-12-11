@@ -33,9 +33,12 @@ describe("desktop assistant actions", () => {
     };
     const result = await actions.invoke({ id: "calendar.create", arguments: fields });
     if (result.status !== "confirmation-required") throw new Error("Missing confirmation.");
+    expect(result.pending.summary).not.toContain("{");
+    expect(result.pending.summary).toContain("12 december 2026");
+    expect(result.pending.confirmationPhrase).toBe("bevestig afspraak");
     for (const value of ["16:00", "Teams", "Anne", "Neem een pen mee"]) expect(result.pending.summary).toContain(value);
     expect(calendar.createEvent).not.toHaveBeenCalled();
-    await actions.confirm(result.pending.id);
+    await actions.respondToConfirmation("Bevestig afspraak.");
     expect(calendar.createEvent).toHaveBeenCalledWith(expect.objectContaining({ ...fields, endDate: fields.date }));
     await expect(actions.invoke({ id: "calendar.create", arguments: { ...fields, endTime: "14:00" } })).rejects.toThrow();
     const overnight = await actions.invoke({ id: "calendar.create", arguments: {
@@ -73,6 +76,8 @@ describe("desktop assistant actions", () => {
     if (edit.status !== "confirmation-required") throw new Error("Missing confirmation.");
     expect(edit.pending.summary).toContain("Bingo");
     expect(edit.pending.summary).toContain("16:00");
+    expect(edit.pending.summary).not.toContain("{");
+    expect(edit.pending.confirmationPhrase).toBe("bevestig afspraak");
     actions.cancel(edit.pending.id);
     expect(calendar.updateEvent).not.toHaveBeenCalled();
     const update = await actions.invoke({ id: "calendar.update", arguments: {

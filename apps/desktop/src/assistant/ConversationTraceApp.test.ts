@@ -33,8 +33,11 @@ it("keeps old workflows out of restarted recordings and bounds retained data", (
   current({ event: "user.message", text: "x".repeat(900_000) });
   current({ event: "user.message", text: "x".repeat(900_000) });
   current({ event: "user.message", text: "x".repeat(900_000) });
-  expect(trace.entries().reduce((sum, entry) => sum + entry.details.length, 0)).toBeLessThanOrEqual(2_000_000);
-  expect(trace.omitted()).toBe(2);
+  expect(trace.entries()[0]!.details.includes("first")).toBe(true);
+  expect(trace.omitted()).toBe(0);
+  for (let i = 0; i < 21; i++) current({ event: "user.message", text: "x".repeat(900_000) });
+  expect(trace.entries().reduce((sum, entry) => sum + entry.details.length, 0)).toBeLessThanOrEqual(20_000_000);
+  expect(trace.omitted()).toBeGreaterThan(0);
   trace.close();
   trace.start();
   current({ event: "user.message", text: "stale after close" });
