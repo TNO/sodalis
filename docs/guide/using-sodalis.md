@@ -57,6 +57,9 @@ The assistant can read, create and edit events in Aster's local Calendar.
 Confirm each creation or edit in the desktop before it takes effect. Calendar
 reads open the Calendar window. This browser-local calendar is separate from
 the Home Simulator agenda and does not synchronise with an online calendar.
+The confirmation lists the appointment details and can also be approved by
+saying "bevestig afspraak" or cancelled by saying "annuleer"; a general
+"ja" does not approve an action.
 Sodalis is instructed to ask for missing appointment and email details one
 at a time; this depends on the selected language model. A calendar event can
 include its end time, location, participants and notes. "Teams" is only
@@ -70,7 +73,10 @@ personal information; recognised secrets are redacted, and provider entries
 represent SDK request data rather than a byte-for-byte network capture.
 Private model reasoning is not available. Recording is off by default, held
 only in memory, and cleared when the window closes. Stopping and restarting
-recording does not capture an already running conversation.
+recording does not capture an already running conversation. The log retains
+up to 2,000 entries and 20 million characters, with a one-million-character
+limit per entry. Older or oversized entries are omitted and the window reports
+the number omitted. Longer recordings can use substantially more browser memory.
 
 ## If something does not work
 
