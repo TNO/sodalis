@@ -274,6 +274,7 @@ export function createAssistantActionRuntime(
     }
     const exactPendingAction = pending;
     pending = undefined;
+    findDefinition(exactPendingAction.definition.id);
     return execute(exactPendingAction.definition, exactPendingAction.arguments);
   };
 

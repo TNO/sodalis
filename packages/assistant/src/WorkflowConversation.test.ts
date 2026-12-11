@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ConversationAudioOutput, ConversationMessage } from "./index.js";
+import { createAssistantActionRuntime, type AssistantActionRuntime, type ConversationAudioOutput, type ConversationMessage } from "./index.js";
 import type {
   CompanionSteerResult,
   CompanionWorkflowClient,
@@ -27,6 +27,24 @@ class FakeWorkflow {
     this.push({ type: "cancelled", workflowId: this.request.workflowId, sequence: ++this.sequence });
   }
 
+  sideResult(text: string) {
+    this.push({ type: "side_result", workflowId: this.request.workflowId, sequence: ++this.sequence,
+      sessionId: "side-1", inputId: this.request.inputId, outcome: "answer", text });
+  }
+
+  sideStarted() {
+    this.push({ type: "session", workflowId: this.request.workflowId, sequence: ++this.sequence, sessionId: "side-1", state: "running" });
+  }
+
+  action(id: string, arguments_: Record<string, unknown>, sessionId = this.request.sessionId) {
+    this.push({ type: "action", workflowId: this.request.workflowId, sequence: ++this.sequence,
+      sessionId, requestId: `request-${this.sequence}`, invocation: { id, arguments: arguments_ } });
+  }
+
+  cancelAction(requestId: string) {
+    this.push({ type: "action_cancelled", workflowId: this.request.workflowId, sequence: ++this.sequence, requestId });
+  }
+
   private push(event: CompanionWorkflowEvent) {
     this.events.push(event);
     this.wake?.();
@@ -38,7 +56,7 @@ class FakeWorkflow {
       while (index < this.events.length) {
         const event = this.events[index++]!;
         yield event;
-        if (event.type !== "started") return;
+        if (event.type === "answer" || event.type === "failed" || event.type === "cancelled") return;
       }
       if (this.request.signal.aborted) throw this.request.signal.reason;
       await new Promise<void>((resolve) => {
@@ -49,7 +67,7 @@ class FakeWorkflow {
   }
 }
 
-function setup(steerResults: CompanionSteerResult[] = []) {
+function setup(steerResults: CompanionSteerResult[] = [], actionRuntime?: AssistantActionRuntime) {
   const workflows: FakeWorkflow[] = [];
   const steer = vi.fn(async (_request: { workflowId: string; inputId: string; text: string }) => steerResults.shift() ?? "accepted");
   const client: CompanionWorkflowClient = {
@@ -60,6 +78,9 @@ function setup(steerResults: CompanionSteerResult[] = []) {
     },
     steer,
     cancel: vi.fn(async () => {}),
+    resume: vi.fn(async () => {}),
+    cancelSide: vi.fn(async () => {}),
+    actionResult: vi.fn(async () => "accepted" as const),
   };
   const spoken: string[] = [];
   const audioOutput: ConversationAudioOutput = {
@@ -73,6 +94,7 @@ function setup(steerResults: CompanionSteerResult[] = []) {
   const conversation = new WorkflowConversationOrchestrator({
     client,
     audioOutput,
+    actionRuntime,
     createSessionId: () => "session-1",
     createId: (prefix) => `${prefix}-${++id}`,
   });
@@ -86,6 +108,59 @@ function contents(messages: readonly ConversationMessage[]) {
 }
 
 describe("workflow conversation", () => {
+  it("uses the trusted runtime and never executes a consequential action before exact GUI confirmation", async () => {
+    const execute = vi.fn(async () => "Sent the mock message.");
+    const runtime = createAssistantActionRuntime([{
+      id: "mail.send", description: "Send mock mail", risk: "external-effect", requiresConfirmation: true,
+      inputSchema: { type: "object", properties: { to: { type: "string" }, body: { type: "string" } }, required: ["to", "body"] },
+      confirmationPhrase: "confirm send", confirmationSummary: (args) => `Send ${args.body} to ${args.to}`,
+      execute,
+    }]);
+    const { conversation, workflows, client } = setup([], runtime);
+    await conversation.submitUserMessage("Send a message.");
+    expect(workflows[0]!.request.availableActions?.map(({ id }) => id)).toEqual(["mail.send"]);
+    workflows[0]!.action("mail.send", { to: "alice", body: "hello" });
+    await vi.waitFor(() => expect(conversation.state.pendingConfirmation?.summary).toContain("hello"));
+    expect(execute).not.toHaveBeenCalled();
+    expect(client.actionResult).not.toHaveBeenCalled();
+    await expect(conversation.confirmPendingAction("wrong-id")).rejects.toThrow();
+    expect(execute).not.toHaveBeenCalled();
+    await conversation.confirmPendingAction(conversation.state.pendingConfirmation!.id);
+    expect(execute).toHaveBeenCalledExactlyOnceWith({ to: "alice", body: "hello" });
+    expect(client.actionResult).toHaveBeenCalledWith(workflows[0]!.request.workflowId, "session-1", "request-1",
+      { status: "completed", message: "Sent the mock message." });
+    conversation.cancelTurn(true);
+  });
+
+  it("speaks a notification only while idle without opening listening or learning a synthetic user message", async () => {
+    const { conversation, workflows, spoken } = setup();
+    conversation.setListening(true);
+    expect(await conversation.notifyHousehold("The fridge is open.")).toBe(false);
+    expect(spoken).toEqual([]);
+    conversation.setListening(false);
+    expect(await conversation.notifyHousehold("The fridge is open.")).toBe(true);
+    expect(spoken).toEqual(["The fridge is open."]);
+    expect(conversation.state.state).toBe("idle");
+    await conversation.submitUserMessage("Help with mail.");
+    expect(contents(workflows[0]!.request.messages)).toEqual(["user:Help with mail."]);
+    expect(await conversation.notifyHousehold("Walk reminder.")).toBe(false);
+    conversation.cancelTurn(true);
+  });
+
+  it("acknowledges a side session only after its speech ends, without ending the foreground workflow", async () => {
+    const { conversation, workflows, client, audioOutput } = setup();
+    let finishSpeech!: () => void;
+    vi.mocked(audioOutput.speak).mockImplementationOnce(() => new Promise<void>((resolve) => { finishSpeech = resolve; }));
+    await conversation.submitUserMessage("Help with mail, then close the curtains.");
+    workflows[0]!.sideResult("Curtain control is unavailable.");
+    await vi.waitFor(() => expect(audioOutput.speak).toHaveBeenCalledOnce());
+    expect(client.resume).not.toHaveBeenCalled();
+    finishSpeech();
+    await vi.waitFor(() => expect(client.resume).toHaveBeenCalledWith(workflows[0]!.request.workflowId, "side-1"));
+    workflows[0]!.answer("Continuing mail.");
+    await vi.waitFor(() => expect(audioOutput.speak).toHaveBeenCalledTimes(2));
+  });
+
   it("starts a workflow, speaks the answer and carries history into the next workflow", async () => {
     const { conversation, workflows, spoken } = setup();
     await conversation.submitUserMessage("Hoe warm is het?");
@@ -193,9 +268,113 @@ describe("workflow conversation", () => {
     expect(workflows).toHaveLength(2);
   });
 
-  it("does not offer app actions", async () => {
+  it("refuses confirmation when no action is pending", async () => {
     const { conversation } = setup();
-    await expect(conversation.confirmPendingAction()).rejects.toThrow(/not available/);
-    expect(() => conversation.cancelPendingAction()).toThrow(/not available/);
+    await expect(conversation.confirmPendingAction()).rejects.toThrow(/No matching/);
+    expect(() => conversation.cancelPendingAction()).toThrow(/No matching/);
+  });
+
+  it("requires the exact voice phrase and cancels stale approvals on unrelated speech", async () => {
+    const execute = vi.fn(async () => "Sent.");
+    const runtime = createAssistantActionRuntime([{
+      id: "mail.send", description: "Send", risk: "external-effect", requiresConfirmation: true,
+      inputSchema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
+      confirmationPhrase: "confirm send", confirmationSummary: ({ body }) => `Send ${body}`, execute,
+    }]);
+    const { conversation, workflows, client } = setup([], runtime);
+    await conversation.submitUserMessage("Send.");
+    workflows[0]!.action("mail.send", { body: "first" });
+    await vi.waitFor(() => expect(conversation.state.pendingConfirmation).toBeDefined());
+    await conversation.submitUserMessage("yes");
+    expect(execute).not.toHaveBeenCalled();
+    expect(runtime.getPendingConfirmation()).toBeUndefined();
+    expect(client.actionResult).toHaveBeenCalledWith(expect.any(String), "session-1", "request-1",
+      { status: "cancelled", message: "Action cancelled." });
+    workflows[0]!.action("mail.send", { body: "second" });
+    await vi.waitFor(() => expect(conversation.state.pendingConfirmation?.summary).toContain("second"));
+    await conversation.submitUserMessage("confirm send");
+    expect(execute).toHaveBeenCalledExactlyOnceWith({ body: "second" });
+    conversation.cancelTurn(true);
+  });
+
+  it("revokes a pending confirmation on server cancellation and refuses unsupported actions", async () => {
+    const execute = vi.fn(async () => "Sent.");
+    const runtime = createAssistantActionRuntime([{
+      id: "mail.send", description: "Send", risk: "external-effect", requiresConfirmation: true,
+      inputSchema: { type: "object", properties: {} },
+      confirmationPhrase: "confirm send", confirmationSummary: () => "Send mail?", execute,
+    }]);
+    const { conversation, workflows, client } = setup([], runtime);
+    await conversation.submitUserMessage("Send.");
+    workflows[0]!.action("mail.send", {});
+    await vi.waitFor(() => expect(conversation.state.pendingConfirmation).toBeDefined());
+    const id = conversation.state.pendingConfirmation!.id;
+    workflows[0]!.cancelAction("request-1");
+    await vi.waitFor(() => expect(conversation.state.pendingConfirmation).toBeUndefined());
+    await expect(conversation.confirmPendingAction(id)).rejects.toThrow();
+    expect(execute).not.toHaveBeenCalled();
+    workflows[0]!.action("desktop.arbitrary-code", {});
+    await vi.waitFor(() => expect(client.actionResult).toHaveBeenCalledWith(expect.any(String), "session-1", "request-3",
+      expect.objectContaining({ status: "failed" })));
+    conversation.cancelTurn(true);
+  });
+
+  it("binds a side-session confirmation to its owner and revokes it on side cancellation", async () => {
+    const execute = vi.fn(async () => "Sent.");
+    const runtime = createAssistantActionRuntime([{
+      id: "mail.send", description: "Send", risk: "external-effect", requiresConfirmation: true,
+      inputSchema: { type: "object", properties: {} },
+      confirmationPhrase: "confirm send", confirmationSummary: () => "Send mail?", execute,
+    }]);
+    const { conversation, workflows, client } = setup([], runtime);
+    await conversation.submitUserMessage("Do a side task.");
+    workflows[0]!.sideStarted();
+    workflows[0]!.action("mail.send", {}, "side-1");
+    await vi.waitFor(() => expect(conversation.state.pendingConfirmation).toBeDefined());
+    const confirmationId = conversation.state.pendingConfirmation!.id;
+    conversation.cancelTurn();
+    expect(client.cancelSide).toHaveBeenCalledWith(workflows[0]!.request.workflowId, "side-1");
+    await expect(conversation.confirmPendingAction(confirmationId)).rejects.toThrow();
+    expect(execute).not.toHaveBeenCalled();
+    conversation.cancelTurn(true);
+  });
+
+  it("does not execute an action while a newer utterance is being transcribed", async () => {
+    const execute = vi.fn(async () => "Opened.");
+    const runtime = createAssistantActionRuntime([{
+      id: "desktop.open-app", description: "Open", risk: "navigate", requiresConfirmation: false,
+      inputSchema: { type: "object", properties: {} }, execute,
+    }]);
+    const { conversation, workflows, client } = setup([], runtime);
+    await conversation.submitUserMessage("Open the app.");
+    conversation.setTranscribing();
+    workflows[0]!.action("desktop.open-app", {});
+    await vi.waitFor(() => expect(client.actionResult).toHaveBeenCalledWith(expect.any(String), "session-1", "request-1",
+      expect.objectContaining({ status: "cancelled" })));
+    expect(execute).not.toHaveBeenCalled();
+    conversation.cancelTurn(true);
+  });
+
+  it("does not resend or report an action result after cancellation while execution is in flight", async () => {
+    let finish!: (value: string) => void;
+    const execute = vi.fn(() => new Promise<string>((resolve) => { finish = resolve; }));
+    const runtime = createAssistantActionRuntime([{
+      id: "mail.read-message", description: "Read", risk: "read", requiresConfirmation: false,
+      inputSchema: { type: "object", properties: {} }, execute,
+    }]);
+    const { conversation, workflows, client } = setup([], runtime);
+    await conversation.submitUserMessage("Read mail.");
+    workflows[0]!.action("mail.read-message", {});
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+    workflows[0]!.cancelAction("request-1");
+    await flush();
+    workflows[0]!.action("mail.read-message", {});
+    await vi.waitFor(() => expect(client.actionResult).toHaveBeenCalledWith(expect.any(String), "session-1", "request-3",
+      expect.objectContaining({ status: "uncertain" })));
+    finish("Read completed.");
+    await flush();
+    expect(client.actionResult).not.toHaveBeenCalledWith(expect.any(String), "session-1", "request-1", expect.anything());
+    expect(execute).toHaveBeenCalledOnce();
+    conversation.cancelTurn(true);
   });
 });

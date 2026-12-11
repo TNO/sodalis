@@ -18,6 +18,13 @@ admin token, a push channel or a dependency on the cancelled wake-word plan.
 Re-scope this task before implementation. The original dependencies and
 criteria below describe an abandoned design, not current requirements.
 
+The separately user-approved definition in
+[0120](0120-reactive-household-rules.md) (2026-12-10) covers simulator-first
+household rule events and notification sessions, not physical-button
+activation or automatic listening. It does not revive this historical push
+channel, its credential assumptions, or its dependencies. This task remains
+deferred.
+
 ## Context
 
 The [interaction-modes evaluation](../docs/evaluations/interaction-modes.md)
@@ -54,3 +61,9 @@ and [T16](../WAYFIND/interaction-modes/T16-how-activation-modes-combine.md).
 Prototype branch: `prototype/external-trigger` (commit `4a2f3d8`). Research:
 `research/external-triggers`. Web Bluetooth is not the primary route (Chromium
 only) and voice satellites route audio to Home Assistant, not Sodalis.
+
+## Agent Notes
+
+- 2026-12-10: Cross-linked `TASKS/0120-reactive-household-rules.md` to separate
+  its new rule-event scope from this still-deferred activation transport.
+  No push channel or Home Assistant subscription is claimed implemented.

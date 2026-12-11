@@ -1,5 +1,6 @@
 import type { SpeechRequest } from "@sodalis/speech";
 export { readAssistantMode, type AssistantMode } from "./assistantMode.js";
+export { HouseholdNotificationPoller, ServerNotificationClient, type HouseholdNotificationPollerOptions } from "./HouseholdNotifications.js";
 import type {
   AssistantActionResult,
   AssistantActionRuntime,
@@ -515,6 +516,7 @@ export {
   type CompanionWorkflowEvent,
   type CompanionWorkflowStartRequest,
   type ServerWorkflowClientOptions,
+  type WorkflowActionResult,
 } from "./ServerWorkflowClient.js";
 export {
   WorkflowConversationOrchestrator,

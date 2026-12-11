@@ -19,6 +19,7 @@ import type { HomeGraph } from "./homeGraph.js";
 import { createHomeTools } from "./tools.js";
 import type { CompanionAuditEvent } from "./audit.js";
 import { CompanionWorkflows } from "./workflow.js";
+import { ServerWorkflowClient } from "@sodalis/assistant";
 
 const start = {
   sessionId: "session-1",
@@ -87,6 +88,80 @@ async function blockedWorkflows(auditEvents?: CompanionAuditEvent[]) {
 }
 
 describe("companion workflow routes", () => {
+  it("waits for the owning desktop's action result before continuing the real Pi tool loop", async () => {
+    const faux = fauxProvider();
+    const modelRuntime = await ModelRuntime.create({
+      credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false, allowModelNetwork: false,
+    });
+
+    modelRuntime.registerNativeProvider(faux.provider);
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("invoke_desktop_action", { id: "desktop.open-app", arguments: { appId: "mail" } })),
+      fauxAssistantMessage(fauxText("Mail is open.")),
+    ]);
+    const workflows = new CompanionWorkflows({
+      createSession: ({ history, desktopActions }) => createCompanionSession({
+        model: { modelRuntime, model: faux.getModel(), thinkingLevel: "off" }, history, tools: [], desktopActions,
+      }),
+    });
+    const app = createAssistantApp({ workflows });
+    const client = new ServerWorkflowClient({ fetch: async (input, init) => app.request(String(input), init) });
+    const abort = new AbortController();
+    const stream = client.start({
+      ...start, messages: [{ role: "user", content: "Open mail." }], signal: abort.signal,
+      availableActions: [{
+        id: "desktop.open-app", description: "Open a trusted application.", risk: "navigate", requiresConfirmation: false,
+        inputSchema: { type: "object", properties: { appId: { type: "string" } }, required: ["appId"] },
+      }],
+    })[Symbol.asyncIterator]();
+    try {
+      expect((await stream.next()).value?.type).toBe("started");
+      const event = (await stream.next()).value!;
+      expect(event.type).toBe("action");
+      if (event.type !== "action") throw new Error("Missing desktop action request.");
+      expect(event.invocation).toEqual({ id: "desktop.open-app", arguments: { appId: "mail" } });
+      expect(await client.actionResult(start.workflowId, "wrong-session", event.requestId, { status: "completed", message: "Opened." })).toBe("conflict");
+      expect(await client.actionResult(start.workflowId, event.sessionId, event.requestId, { status: "completed", message: "Opened Mail." })).toBe("accepted");
+      expect(await client.actionResult(start.workflowId, event.sessionId, event.requestId, { status: "completed", message: "Duplicate." })).toBe("conflict");
+      expect((await stream.next()).value).toMatchObject({ type: "answer", text: "Mail is open." });
+    } finally { abort.abort(); workflows.cancel(start.workflowId); }
+  });
+
+  it("does not deliver a model's success claim after a cancelled action", async () => {
+    const faux = fauxProvider();
+    const modelRuntime = await ModelRuntime.create({
+      credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false, allowModelNetwork: false,
+    });
+    modelRuntime.registerNativeProvider(faux.provider);
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("invoke_desktop_action", { id: "mail.send", arguments: {} })),
+      fauxAssistantMessage(fauxText("Your message was sent.")),
+    ]);
+    const workflows = new CompanionWorkflows({
+      createSession: ({ history, desktopActions }) => createCompanionSession({
+        model: { modelRuntime, model: faux.getModel(), thinkingLevel: "off" }, history, tools: [], desktopActions,
+      }),
+    });
+    const app = createAssistantApp({ workflows });
+    const client = new ServerWorkflowClient({ fetch: async (input, init) => app.request(String(input), init) });
+    const abort = new AbortController();
+    const stream = client.start({
+      ...start, messages: [{ role: "user", content: "Send mail." }], signal: abort.signal,
+      availableActions: [{
+        id: "mail.send", description: "Send mock mail.", risk: "external-effect", requiresConfirmation: true,
+        inputSchema: { type: "object", properties: {} },
+      }],
+    })[Symbol.asyncIterator]();
+    try {
+      await stream.next();
+      const event = (await stream.next()).value!;
+      if (event.type !== "action") throw new Error("Missing action.");
+      expect(await client.actionResult(start.workflowId, event.sessionId, event.requestId,
+        { status: "cancelled", message: "Action cancelled." })).toBe("accepted");
+      expect((await stream.next()).value).toMatchObject({ type: "answer", text: "De actie is geannuleerd en niet bevestigd." });
+    } finally { abort.abort(); workflows.cancel(start.workflowId); }
+  });
+
   it("advertises only the selected runtime mode, without credentials or provider settings", async () => {
     const turn = await createAssistantApp().request("/api/assistant/config");
     expect(turn.headers.get("cache-control")).toBe("no-store");
@@ -380,7 +455,7 @@ describe("companion harness configuration", () => {
       expect(body.model).toBe("local-model");
       expect(body.messages[0]).toMatchObject({ role: "system" });
       expect(String(body.messages[0]!.content)).toContain("You are Sodalis, a companion");
-      expect(body.tools?.map((tool) => tool.function.name)).toEqual(expectedTools);
+      expect(body.tools?.map((tool) => tool.function.name)).toEqual([...expectedTools, "start_side_session"]);
     } finally {
       server.close();
     }

@@ -127,6 +127,7 @@ export class HomeSimulatorBridge {
 export interface HomeSimulatorSource {
   readonly bridge: HomeSimulatorBridge;
   readonly simulationTime: string | undefined;
+  readonly refreshClock?: () => Promise<void>;
 }
 
 const TIMESTAMP_DESCRIPTION = "ISO 8601 timestamp with an explicit offset copied from the replay clock; do not assume local time.";
@@ -721,6 +722,7 @@ export function createHomeSimulatorTools(source: HomeSimulatorSource, run: ToolR
     parameters: parameters[name],
     executionMode: "parallel",
     async execute(_id, params, signal) {
+      await source.refreshClock?.();
       return run(name, params, signal, TOOL_LIMITS.externalReadTimeoutMs, async (input, callSignal) => {
         if (!Value.Check(parameters[name], input)) return { status: "invalid_arguments", reason: "Arguments do not match the bounded tool parameters." };
         if (!source.simulationTime) return { status: "unavailable", reason: "Home Simulator clock unavailable" };

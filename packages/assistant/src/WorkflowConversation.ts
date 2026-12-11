@@ -1,12 +1,14 @@
 import type {
+  AssistantAppContext,
   ConversationAudioOutput,
   ConversationMessage,
   ConversationSnapshot,
 } from "./index.js";
-import type { CompanionWorkflowClient } from "./ServerWorkflowClient.js";
+import type { AssistantActionResult, AssistantActionRuntime } from "./AssistantActions.js";
+import type { CompanionWorkflowClient, CompanionWorkflowEvent, WorkflowActionResult } from "./ServerWorkflowClient.js";
 
 /**
- * Desktop side of the Pi companion workflow (read-only; no app actions).
+ * Desktop side of the Pi companion workflow.
  *
  * - Speech onset stops playback and queued speech, but keeps the workflow.
  * - A new message while a workflow runs is sent as steering; if the server
@@ -20,6 +22,8 @@ import type { CompanionWorkflowClient } from "./ServerWorkflowClient.js";
 export interface WorkflowConversationOptions {
   readonly client: CompanionWorkflowClient;
   readonly audioOutput: ConversationAudioOutput;
+  readonly actionRuntime?: AssistantActionRuntime;
+  readonly getAppContext?: () => AssistantAppContext | undefined | Promise<AssistantAppContext | undefined>;
   readonly onChange?: (snapshot: ConversationSnapshot) => void;
   readonly createSessionId?: () => string;
   readonly createId?: (prefix: string) => string;
@@ -36,6 +40,15 @@ interface ActiveWorkflow {
   readonly pendingInputIds: Set<string>;
   terminal: boolean;
   cancelled: boolean;
+  sideSessionId?: string;
+}
+
+interface ActiveAction {
+  readonly workflow: ActiveWorkflow;
+  readonly sessionId: string;
+  readonly requestId: string;
+  confirmationId?: string;
+  invalidated: boolean;
 }
 
 const MAX_MESSAGE_LENGTH = 12_000;
@@ -56,14 +69,19 @@ export class WorkflowConversationOrchestrator {
 
   private readonly client: CompanionWorkflowClient;
   private readonly audioOutput: ConversationAudioOutput;
+  private readonly actionRuntime: AssistantActionRuntime | undefined;
+  private readonly getAppContext: WorkflowConversationOptions["getAppContext"];
   private readonly onChange: WorkflowConversationOptions["onChange"];
   private readonly createId: (prefix: string) => string;
   private readonly historyMessageLimit: number;
   private readonly language: string;
   private history: ConversationMessage[] = [];
   private active: ActiveWorkflow | undefined;
+  private activeAction: ActiveAction | undefined;
   private speech: { readonly id: string; readonly abort: AbortController } | undefined;
   private heldAnswer: string | undefined;
+  private sideContinuation: { active: ActiveWorkflow; sessionId: string; text: string; spoken: boolean } | undefined;
+  private advancingSide = false;
   private utterancePending = false;
   private submissions = 0;
   private snapshot: ConversationSnapshot;
@@ -71,6 +89,8 @@ export class WorkflowConversationOrchestrator {
   constructor(options: WorkflowConversationOptions) {
     this.client = options.client;
     this.audioOutput = options.audioOutput;
+    this.actionRuntime = options.actionRuntime;
+    this.getAppContext = options.getAppContext;
     this.onChange = options.onChange;
     this.createId = options.createId ?? defaultId;
     this.sessionId = (options.createSessionId ?? (() => this.createId("session")))();
@@ -84,6 +104,16 @@ export class WorkflowConversationOrchestrator {
 
   get state(): ConversationSnapshot {
     return this.snapshot;
+  }
+
+  get notificationBusy(): boolean {
+    return this.running || Boolean(this.speech || this.sideContinuation) || this.utterancePending ||
+      this.submissions > 0 || this.snapshot.state !== "idle";
+  }
+
+  async notifyHousehold(text: string): Promise<boolean> {
+    if (this.notificationBusy) return false;
+    return this.speak(text);
   }
 
   private get running(): boolean {
@@ -108,7 +138,7 @@ export class WorkflowConversationOrchestrator {
     if (!this.utterancePending) return;
     this.utterancePending = false;
     this.releaseHeldAnswer();
-    if (!this.speech) this.update({ state: this.running ? "thinking" : "idle" });
+    if (!this.speech) this.update({ state: this.snapshot.pendingConfirmation ? "awaiting-confirmation" : this.running ? "thinking" : "idle" });
   }
 
   /** Barge-in: stop speaking only. */
@@ -118,21 +148,35 @@ export class WorkflowConversationOrchestrator {
   }
 
   /** Explicit task cancellation. */
-  cancelTurn(): void {
+  cancelTurn(all = false): void {
     this.stopSpeech();
     this.heldAnswer = undefined;
     const active = this.active;
     if (active && !active.terminal) {
+      const actionMayHaveExecuted = Boolean(this.activeAction && !this.activeAction.confirmationId);
+      if (!all && this.sideContinuation) {
+        void this.continueAfterSide();
+        return;
+      }
+      if (!all && active.sideSessionId) {
+        this.invalidateAction();
+        if (actionMayHaveExecuted) this.update({ assistantText: "The action may already have taken effect. Check before retrying." });
+        void this.client.cancelSide(active.id, active.sideSessionId).catch((error: unknown) => this.reportError(error));
+        return;
+      }
+      this.sideContinuation = undefined;
+      this.invalidateAction();
       active.cancelled = true;
       active.terminal = true;
       void this.client.cancel(active.id).catch((error: unknown) => console.error("Cancelling the workflow failed:", error));
       active.stream.abort(new DOMException("Workflow cancelled.", "AbortError"));
-      this.update({ state: "interrupted", error: undefined });
+      this.update({ state: "interrupted", error: undefined,
+        ...(actionMayHaveExecuted ? { assistantText: "The action may already have taken effect. Check before retrying." } : {}) });
     }
   }
 
   reportError(error: unknown): void {
-    this.cancelTurn();
+    this.cancelTurn(true);
     this.update({ state: "error", error: message(error) });
   }
 
@@ -147,12 +191,27 @@ export class WorkflowConversationOrchestrator {
     if (speaking) this.update({ state: "speaking", error: undefined });
   }
 
-  async confirmPendingAction(_confirmationId?: string): Promise<void> {
-    throw new Error("Assistant actions are not available in companion workflows.");
+  async confirmPendingAction(confirmationId?: string): Promise<void> {
+    const action = this.activeAction;
+    if (!action || !this.actionRuntime || !confirmationId || action.confirmationId !== confirmationId) {
+      throw new Error("No matching action confirmation is pending.");
+    }
+    this.stopSpeech();
+    action.confirmationId = undefined;
+    this.update({ state: "thinking", pendingConfirmation: undefined });
+    try { await this.completeAction(action, await this.actionRuntime.confirm(confirmationId)); }
+    catch (error) { await this.failAction(action, error); }
   }
 
-  cancelPendingAction(_confirmationId?: string): void {
-    throw new Error("Assistant actions are not available in companion workflows.");
+  cancelPendingAction(confirmationId?: string): void {
+    const action = this.activeAction;
+    if (!action || !this.actionRuntime || !confirmationId || action.confirmationId !== confirmationId) {
+      throw new Error("No matching action confirmation is pending.");
+    }
+    const result = this.actionRuntime.cancel(confirmationId);
+    action.confirmationId = undefined;
+    this.stopSpeech();
+    void this.completeAction(action, result);
   }
 
   async submitUserMessage(text: string): Promise<void> {
@@ -163,10 +222,28 @@ export class WorkflowConversationOrchestrator {
       return;
     }
     if (userText.length > MAX_MESSAGE_LENGTH) {
+      this.invalidateAction();
       this.update({ state: "error", error: `Messages must be no longer than ${MAX_MESSAGE_LENGTH} characters.` });
       return;
     }
     this.stopSpeech();
+    const action = this.activeAction;
+    if (action?.confirmationId && this.actionRuntime) {
+      try {
+        const result = await this.actionRuntime.respondToConfirmation(userText);
+        action.confirmationId = undefined;
+        this.update({ pendingConfirmation: undefined, userTranscript: userText, state: "thinking" });
+        if (result) {
+          this.appendHistory({ role: "user", content: userText });
+          await this.completeAction(action, result);
+          return;
+        }
+        await this.completeAction(action, { status: "cancelled", message: "Action cancelled." });
+      } catch (error) {
+        await this.failAction(action, error);
+        return;
+      }
+    }
     // An answer that arrived during this utterance stays in the history unspoken.
     this.heldAnswer = undefined;
     this.submissions += 1;
@@ -206,7 +283,7 @@ export class WorkflowConversationOrchestrator {
 
   private startWorkflow(userText: string): void {
     const previous = this.active;
-    if (previous && !previous.terminal) this.cancelTurn();
+    if (previous && !previous.terminal) this.cancelTurn(true);
     const workflowId = this.createId("workflow");
     const inputId = this.createId("input");
     this.appendHistory({ role: "user", content: userText });
@@ -233,15 +310,39 @@ export class WorkflowConversationOrchestrator {
 
   private async consume(active: ActiveWorkflow, messages: ConversationMessage[], inputId: string): Promise<void> {
     try {
+      const availableActions = this.actionRuntime?.getAvailableActions();
+      const appContext = await this.getAppContext?.();
+      if (active.cancelled || this.active !== active) return;
       for await (const event of this.client.start({
         sessionId: this.sessionId,
         workflowId: active.id,
         inputId,
         messages,
+        ...(availableActions ? { availableActions } : {}),
+        ...(appContext ? { appContext } : {}),
         signal: active.stream.signal,
       })) {
         if (active.cancelled || this.active !== active) return;
         if (event.type === "started") continue;
+        if (event.type === "action") {
+          void this.handleAction(active, event).catch((error: unknown) => this.reportError(error));
+          continue;
+        }
+        if (event.type === "action_cancelled") {
+          if (this.activeAction?.requestId === event.requestId) this.invalidateAction();
+          continue;
+        }
+        if (event.type === "session") {
+          if (event.state === "running") active.sideSessionId = event.sessionId === this.sessionId ? undefined : event.sessionId;
+          continue;
+        }
+        if (event.type === "side_result") {
+          this.appendHistory({ role: "assistant", content: event.text });
+          this.sideContinuation = { active, sessionId: event.sessionId, text: event.text, spoken: false };
+          void this.continueAfterSide();
+          continue;
+        }
+        this.invalidateAction();
         active.terminal = true;
         if (event.type === "cancelled") {
           this.update({ state: "interrupted" });
@@ -261,9 +362,98 @@ export class WorkflowConversationOrchestrator {
       }
     } catch (error) {
       if (active.cancelled || active.stream.signal.aborted || this.active !== active) return;
+      this.invalidateAction();
       active.terminal = true;
       this.update({ state: "error", error: message(error) });
     }
+  }
+
+  private async handleAction(active: ActiveWorkflow, event: Extract<CompanionWorkflowEvent, { type: "action" }>): Promise<void> {
+    const owner = active.sideSessionId ?? this.sessionId;
+    if (this.utterancePending || this.submissions > 0) {
+      try {
+        await this.client.actionResult(active.id, event.sessionId, event.requestId,
+          { status: "cancelled", message: "Action cancelled because newer resident input is pending." });
+      } catch (error) { this.reportError(error); }
+      return;
+    }
+    if (this.activeAction) {
+      try {
+        await this.client.actionResult(active.id, event.sessionId, event.requestId,
+          { status: "uncertain", message: "Another action is still settling; its outcome may be uncertain." });
+      } catch (error) { this.reportError(error); }
+      return;
+    }
+    if (!this.actionRuntime || event.sessionId !== owner ||
+        !this.actionRuntime.getAvailableActions().some(({ id }) => id === event.invocation.id)) {
+      try {
+        await this.client.actionResult(active.id, event.sessionId, event.requestId,
+          { status: "failed", message: "The requested desktop action is unavailable." });
+      } catch (error) { this.reportError(error); }
+      return;
+    }
+    const action: ActiveAction = { workflow: active, sessionId: event.sessionId, requestId: event.requestId, invalidated: false };
+    this.activeAction = action;
+    try {
+      const result = await this.actionRuntime.invoke(event.invocation);
+      if (action.invalidated || this.activeAction !== action) {
+        if (result.status === "confirmation-required") this.actionRuntime.cancel(result.pending.id);
+        if (this.activeAction === action) this.activeAction = undefined;
+        return;
+      }
+      if (result.status !== "confirmation-required") {
+        await this.completeAction(action, result);
+        return;
+      }
+      action.confirmationId = result.pending.id;
+      const prompt = `${result.message} To approve by voice, say "${result.pending.confirmationPhrase}".`;
+      this.update({ state: "awaiting-confirmation", assistantText: prompt, pendingConfirmation: result.pending, error: undefined });
+      void this.speak(prompt).then(() => {
+        if (this.activeAction === action && action.confirmationId && !this.utterancePending)
+          this.update({ state: "awaiting-confirmation", pendingConfirmation: result.pending });
+      });
+    } catch (error) { await this.failAction(action, error); }
+  }
+
+  private async completeAction(action: ActiveAction, result: AssistantActionResult): Promise<void> {
+    if (action.invalidated || this.activeAction !== action) {
+      if (this.activeAction === action) this.activeAction = undefined;
+      return;
+    }
+    if (result.status === "confirmation-required") throw new Error("An action cannot require a second confirmation.");
+    this.activeAction = undefined;
+    this.update({ pendingConfirmation: undefined, state: "thinking", error: undefined });
+    const response: WorkflowActionResult = { status: result.status, message: result.message };
+    try {
+      const status = await this.client.actionResult(action.workflow.id, action.sessionId, action.requestId, response);
+      if (status !== "accepted") throw new Error("The action result was not accepted; its outcome may be uncertain.");
+    } catch (error) { this.reportError(error); }
+  }
+
+  private async failAction(action: ActiveAction, error: unknown): Promise<void> {
+    if (action.invalidated || this.activeAction !== action) {
+      if (this.activeAction === action) this.activeAction = undefined;
+      return;
+    }
+    console.error("Desktop action failed:", error);
+    this.activeAction = undefined;
+    this.update({ pendingConfirmation: undefined, state: "thinking" });
+    try {
+      await this.client.actionResult(action.workflow.id, action.sessionId, action.requestId,
+        { status: "uncertain", message: "The desktop action failed; it may already have taken effect. Do not claim success or retry automatically." });
+    } catch (resultError) { this.reportError(resultError); }
+  }
+
+  private invalidateAction(): void {
+    const action = this.activeAction;
+    if (!action) return;
+    action.invalidated = true;
+    if (action.confirmationId && this.actionRuntime) {
+      this.actionRuntime.cancel(action.confirmationId);
+      this.activeAction = undefined;
+      this.stopSpeech();
+    }
+    this.update({ pendingConfirmation: undefined, state: this.running ? "thinking" : "idle" });
   }
 
   private deliver(text: string): void {
@@ -279,9 +469,29 @@ export class WorkflowConversationOrchestrator {
     const text = this.heldAnswer;
     this.heldAnswer = undefined;
     if (text !== undefined && this.submissions === 0) void this.speak(text);
+    void this.continueAfterSide();
   }
 
-  private async speak(text: string): Promise<void> {
+  private async continueAfterSide(): Promise<void> {
+    const side = this.sideContinuation;
+    if (!side || this.advancingSide || this.utterancePending || this.submissions > 0) return;
+    this.advancingSide = true;
+    try {
+      if (!side.spoken) {
+        side.spoken = true;
+        await this.speak(side.text);
+      }
+      if (this.sideContinuation !== side || side.active.cancelled || this.active !== side.active ||
+          this.utterancePending || this.submissions > 0) return;
+      await this.client.resume(side.active.id, side.sessionId);
+      if (this.sideContinuation === side) this.sideContinuation = undefined;
+    } catch (error) {
+      console.error("Resuming the main conversation failed:", error);
+      this.reportError(error);
+    } finally { this.advancingSide = false; }
+  }
+
+  private async speak(text: string): Promise<boolean> {
     this.stopSpeech();
     const speech = { id: this.createId("speech"), abort: new AbortController() };
     this.speech = speech;
@@ -294,11 +504,14 @@ export class WorkflowConversationOrchestrator {
       if (this.speech === speech) {
         this.speech = undefined;
         this.update({ state: this.running ? "thinking" : "idle" });
+        return true;
       }
+      return false;
     } catch (error) {
-      if (this.speech !== speech || speech.abort.signal.aborted) return;
+      if (this.speech !== speech || speech.abort.signal.aborted) return false;
       this.speech = undefined;
       this.update({ state: "error", error: message(error) });
+      return false;
     }
   }
 

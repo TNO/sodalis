@@ -3,8 +3,9 @@
 Status: first implementation present; manually verified end to end for
 household/resident questions; synthetic sensor contracts and provenance-backed
 offline sensor journey verified. A deterministic mock-only email reader is
-present; calendar runtime and all real email/calendar account access are
-deferred until further notice and are not supported. The development-only
+present; all real email/calendar account access remains deferred and unsupported.
+Simulator agenda reads and deterministic notification-only calendar rules
+are available only for data supplied by the replay source. The development-only
 developer audit is implemented.
 The Home Simulator replay path was added after the original graph-focused
 implementation; see [Home Simulator replay tools](#home-simulator-replay-tools)
@@ -13,7 +14,8 @@ sections below describe the alternative graph configuration, not the default
 simulated-home replay.
 
 The opt-in Pi workflow investigates household questions through successive
-read-only tool calls. It is a companion, not a coding agent. The architectural
+read-only home calls and may request registered semantic desktop actions. It
+is a companion, not a coding agent. The architectural
 decision and its trade-offs are in [ADR 0007](../adr/0007-companion-harness.md).
 Configuration, route bodies, response codes, and local startup belong in the
 [server guide](../../apps/server/README.md#companion-workflow-pi-harness).
@@ -32,19 +34,19 @@ it is **not yet a feature-complete replacement** for turn mode.
 
 | Aspect | Turn mode | Workflow mode |
 | --- | --- | --- |
-| Intended use | Existing conversational desktop assistant, including registered app actions and optional memory. | Read-only household investigation whose next lookup depends on earlier evidence. |
+| Intended use | Existing conversational desktop assistant, including registered app actions and optional memory. | Household investigation and registered desktop actions through a bounded tool loop. |
 | Runtime | Sodalis turn orchestration and its LLM provider adapter; no Pi loop. | Pi SDK embedded in the same AI process, controlled by Sodalis lifecycle and tool code; no Pi CLI or shell-script harness. |
 | Reasoning over tools | Generates a structured utterance with an optional desktop action. Action results are not fed back into a continuing model/tool loop. Optional memory recall can trigger a second generation. | Repeated model/tool iterations can discover entities, inspect relationships, and read configured observations before answering. It can also answer without tools. |
-| Available context | Bounded conversation history, optional current app identity and registered semantic action descriptions; consent-governed recalled memory when enabled. No app document contents or DOM. | Bounded conversation history and evidence from the selected read-only home tools: five replay tools or three graph tools. No desktop app context/action registry, DOM, or long-term-memory retrieval. |
-| Desktop actions | Supported through the trusted action registry. External-effect and destructive actions require exact-action confirmation. | Not supported. Selecting this mode does not grant Pi desktop or device-control authority. |
+| Available context | Bounded conversation history, optional current app identity and registered semantic action descriptions; consent-governed recalled memory when enabled. No app document contents or DOM. | Supplied household/resident startup context, bounded history, optional semantic app identity/action metadata and consent-governed memory. Household context refreshes before main-session resume; no app document contents or DOM. |
+| Desktop actions | Supported through the trusted action registry. External-effect and destructive actions require exact-action confirmation. | Requests use the same desktop registry and confirmation policy; the model receives the actual result, not confirmation authority. No arbitrary desktop access. |
 | Home data | No Pi home-investigation tools on this path. | The simulated-home selection uses five read-only Home Simulator replay tools. The alternative graph path uses `find_entities`, `inspect_neighborhood`, and `read_external_data`. Missing sources produce explicit unavailable results. |
-| Long-term memory | Optional retrieval and recording under existing consent, health-consent, retention, and deletion policies. | Neither retrieves nor records long-term memory. Enabling the memory subsystem does not connect it to workflow conversations. |
-| Working history | Short in-memory resident conversation; no automatic persisted conversation transcript. | Short in-memory resident conversation plus a fresh in-memory Pi session per workflow. Tool evidence stays within that workflow; no automatic Pi transcript archive. |
+| Long-term memory | Optional retrieval and recording under existing consent, health-consent, retention, and deletion policies. | Uses the same configured service, permissions, retrieval bounds, and controls; records accepted user inputs and final delivered answers only. |
+| Working history | Short in-memory resident conversation; no automatic persisted conversation transcript. | Fresh in-memory Pi main session per workflow, retained during isolated side sessions. No automatic Pi transcript archive or process-restart recovery. |
 | Answer format and presentation | Streamed JSON utterance; the desktop progressively captions text, validates affect/gesture/interruptibility, and speaks the completed reply. | SSE lifecycle events and a settled plain-text answer. Intermediate model text and tool narration are not resident answers; no structured affect/gesture output. |
 | New message during work | Cancels/replaces the active turn and starts another, except input handled by the pending-action confirmation flow. | Steers the active workflow. An answer must cover the latest accepted input; if work has already settled, the desktop starts a new workflow. |
 | Speech barge-in | Stops playback and aborts the active turn. | Stops playback but keeps the investigation running. Answers arriving during a newer utterance are held until that utterance resolves. |
-| Explicit cancellation | Cancels the active turn and speech. | Cancels the workflow and speech; disconnecting its stream also stops server work. |
-| Transport | `POST /api/assistant/turns`, streamed text deltas containing the utterance JSON. | `POST /api/assistant/workflows`, SSE `started` plus one terminal outcome; separate steer and cancel requests. |
+| Explicit cancellation | Cancels the active turn and speech. | Stop targets a running side task when present; otherwise the workflow. Stream disconnect stops the complete workflow. |
+| Transport | `POST /api/assistant/turns`, streamed text deltas containing the utterance JSON. | Workflow SSE includes session lifecycle and side results, plus one final terminal outcome; separate steer/cancel/resume requests. Opt-in proactive delivery uses an avatar poll/receipt channel. |
 | Execution bounds | Existing turn validation, response limits, and concurrency controls. | Host-enforced model/tool/steering budgets and timeouts; see [runtime limits](#runtime-details-and-limits). |
 
 ### Selecting and switching modes
@@ -71,16 +73,14 @@ it is **not yet a feature-complete replacement** for turn mode.
   home, the Home Simulator bridge) are only needed for workflow investigation,
   not for ordinary conversation with Pi.
 
-For example, "Help me reply to this email" needs turn mode's registered desktop
-actions today. "What is the bedroom temperature?" can use workflow mode to find
+For example, workflow mode can use registered mock Mail actions to help with
+a message. "What is the bedroom temperature?" can use workflow mode to find
 the room, discover its sensor/data reference, and read a timestamped observation.
 Neither mode gains arbitrary shell, filesystem, imported-app, or network
 capabilities from a model response.
 
-The paths remain separate to preserve existing desktop-action and memory
-behavior while the read-only Pi investigation is evaluated. Bringing those
-capabilities into Pi requires explicit implementation and policy work, not
-simply changing the mode flag. Real-model reasoning quality and latency remain
+Both paths retain the desktop action and memory policy boundaries, but differ
+in orchestration and presentation. Real-model reasoning quality and latency remain
 acceptance work; see [task 0067](../../TASKS/0067-companion-harness.md).
 
 ### Planned execution-path target
@@ -103,6 +103,171 @@ and the [server turn handler](../../apps/server/src/assistant/app.ts).
 The workflow implementation is mapped below; existing
 [action and memory policy details](#existing-turn-path-and-memory) still apply.
 
+### Pi memory integration
+
+The configured AI entry point binds the existing single-household
+`MemoryService` to Pi workflows. Hosts serving separate authorized residents
+must supply separate service bindings with `memoryForSession`; a request or
+model cannot choose a database. This is not a new identity/authentication
+system. Memory APIs retain their existing deployment/access boundary.
+
+Retrieved blocks are ephemeral provider context, not appended Pi history.
+They and earlier `recall_memory` results are refreshed before each model
+request, so corrected/deleted items and revoked consent are not served from
+a workflow cache. Recall remains bounded and health-filtered. Accepted input
+IDs make recording idempotent; only the final answer is recorded as assistant
+context, never as a fact source. Tool evidence, audit traces and complete Pi
+transcripts are not ingested. Failures are diagnosed, not invented memories.
+Compaction remains disabled. Conversational forgetting remains separate.
+
+### Household startup context (0119)
+
+With the Home Simulator bridge configured, new sessions receive a complete
+available structured snapshot: entity details/properties (including all
+available synthetic resident fields and supplied topology), directly grounded
+room/sensor groupings, latest observed values/timestamps, today's agenda, and
+weather observations. Entity detail and agenda/weather pages are followed.
+Unavailable, incomplete and conflicting sources are labelled; a collection
+timestamp never makes an old observation current. Unknown room relationships
+stay unresolved rather than becoming an invented floor plan.
+
+The source-neutral `HouseholdContext` contract records source, collection and
+observation/as-of times. Europe/Amsterdam is the simulator adapter's default
+household timezone; the builder accepts another explicit timezone. Local-day
+filtering uses the replay clock, not the wall clock. Full profiles are included
+under the agreed synthetic/signup-consent assumption, separately from
+consent-filtered memory retrieval. All source text is untrusted data.
+Missing, invalid or offset-less agenda starts remain visible separately as
+`unassignedCalendar`, not as today's events; the calendar is marked incomplete.
+
+The context renderer checks a conservative UTF-8-byte token bound against the
+model budget after tool/history/output reservations. Required facts are not
+silently truncated: overflow fails session creation explicitly. Host-requested
+continuation can refresh the entire addendum via `refreshCompanionContext`;
+old addenda are replaced, not accumulated. Simulator tools reread the clock
+and invalidate cached results when it advances, allowing fresh queries during
+long conversations. The older bounded catalogue remains available for replay
+evaluation, but is no longer the production startup snapshot.
+
+Upstream capability requests, if the selected dataset lacks the needed data:
+provide explicit room/connection and sensor-placement properties; full
+synthetic resident profiles with stable IDs; and timezone-aware agenda
+timestamps. Sodalis already requests supported `get_context`, `get_agenda`,
+`query_weather`, and latest-index data. It does not change those separately
+owned tools, infer absent fields, or claim fixture-only fields exist in a live
+dataset. There is no real calendar/account connector in this work.
+
+### Foreground and side-session coordination (0118)
+
+The host exposes `start_side_session` only to a user-directed main session.
+The model may propose an explicitly requested distinct side task, not new
+permissions. The main Pi session is retained in process and paused only after
+its run settles, with no tool still executing. The side session has a separate
+identity and empty history; only its attributable outcome is handed back.
+There is a four-side-session ceiling within the existing overall workflow
+budgets. The configured single-avatar runtime executes one workflow at a time.
+
+The SSE stream now also carries nonterminal `session` lifecycle events and
+`side_result`. The desktop speaks the side result, then acknowledges
+`POST /api/assistant/workflows/:workflowId/resume` with that side's `sessionId`.
+Only the matching completed side session can release the main session.
+The main addendum is refreshed before continuation, replacing old context.
+Resident input arriving during handoff is queued rather than lost.
+Steering into an executing side session remains isolated from the paused main.
+
+Stop while a side task runs calls its dedicated cancellation route; the host
+waits for abort acknowledgement before reporting cancellation and returning
+focus. Whole-workflow cancellation/disconnect releases both sessions.
+There is no conversation restart recovery or automatic action retry.
+Host timeouts still bound the complete workflow, including acknowledgement.
+Pi may request a registered semantic action from the desktop; a curtain
+request is available only if an appropriate trusted action is actually
+registered. There is no new curtain action or simulator actuator in 0077.
+
+### Confirmed desktop actions (0077)
+
+The desktop supplies bounded semantic app/action metadata at workflow start.
+The host exposes `invoke_desktop_action` only for user-directed sessions with
+available actions. An SSE action request carries the owning main/side session
+and an opaque request ID; Pi waits for the matching desktop result. The desktop
+revalidates current action registration and arguments through
+`AssistantActionRuntime`. High-risk actions require its exact pending action
+and arguments to be confirmed through the GUI or the configured voice phrase.
+Approval is never a model tool. Refusal, cancellation, failure and uncertainty
+are host-reported rather than presented as model-generated success.
+
+Newer input, timeout, cancellation, side-session termination and disconnect
+invalidate pending requests. Once execution begins it cannot be rolled back:
+its outcome may be uncertain, and automatic retries are prohibited. The action
+list is a start-time discovery snapshot; the desktop checks current availability
+at invocation and again at confirmation. Notification sessions have no action
+tool. No DOM, imported content, arbitrary global, or direct Aster API is exposed.
+
+The coordinator also accepts bounded, deduplicated host-only notification
+requests. They wait for workflow/presentation availability, revalidate before
+starting, and can supply a final pre-delivery guard. Synthetic notification
+prompts are not recorded as resident statements and cannot spawn side tasks.
+0120 wires rule timing/persistence to avatar availability, as described below.
+The queue does not invent an event source or listening window. No Pi
+transcript archive is introduced.
+
+### Reactive household rules (0120)
+
+`ReactiveHouseholdRules` is a deterministic, source-neutral rule boundary:
+ordered snapshots in, eligible occurrences and durable claim/receipt outcomes
+out. It supports the four explicitly configured fridge, outside-door, walk
+and calendar-departure rules. SQLite commits state after reconciliation and
+before a handoff. Rule configuration and pending deadlines survive restart;
+LLM conversations do not. `ReactiveHouseholdRuntime` connects that boundary
+to 0118's bounded notification queue and the desktop's leased presentation
+channel. See the [server configuration reference](../../apps/server/README.md#reactive-household-notifications-0120)
+and disabled synthetic example for exact settings.
+
+The same explicit household timezone and replay clock used by 0119 determine
+deadlines, daily identities, quiet hours and calendar lead times. Wall time
+only schedules source polling and expires the avatar's connection lease.
+Stable source generation/sequence watermarks reject reordered observations;
+retired generations cannot return. A detected replay rewind invalidates old
+pending deadlines. An explicit generation setting covers scenario changes
+that the current bridge cannot identify.
+
+Freshness and unknown states are first-class guards. Kitchen occupancy,
+unproven no-outing coverage, rain, nice weather before the cutoff and quiet
+hours postpone rather than silently dismiss a pending trigger. Calendar
+edits replace the trigger version/due time; cancellation invalidates old
+output. Every new notification receives fresh full household context and
+structured occurrence/evidence data. The host checks eligibility before
+generation, after generation, and immediately before claiming avatar
+handoff. Changed context/version cancels queued or generated stale output.
+Resident input safely preempts proactive execution; disposed runs keep their
+execution slot until any in-flight tool acknowledges cancellation.
+
+Notification capability is narrower than main-session capability: an explicit
+read-only tool allowlist excludes email/app controls and side sessions.
+Prompts cannot grant actuator or confirmation authority. No trigger becomes
+a synthetic learned resident statement. Notification drafts enter no memory;
+only an owning avatar's successful speech receipt records an assistant turn,
+using the unique receipt ID for idempotency across distinct occurrences.
+Existing memory policy and the desktop/iframe boundary are unchanged.
+
+A single idle avatar polls for generated notifications; it also reports
+busy/listening/confirmation state and keeps heartbeating during speech.
+The database records an attempt before text is released. Post-handoff
+failure or lost acknowledgement is uncertain, not a retry instruction.
+The client rechecks local availability before speech and never opens a
+microphone. The protocol is at-most-one automatic handoff attempt per
+occurrence, not exactly-once audible delivery or emergency-alarm assurance.
+
+**Upstream change requests, not implemented simulator capabilities:**
+provide source/scenario generation and revision IDs; a complete ordered
+transition subscription with reconnect cursors; stable calendar occurrence
+IDs/cancellation revisions; explicit room-wide occupancy and resident/day
+outing-coverage facts. The current supported adapter labels polling and
+unknown transition times, uses only directly mapped observations and source
+fields, and diagnoses/defer missing evidence. It cannot detect a close/reopen
+entirely between polls or derive no outing from an empty event list.
+No Home Simulator MCP tool was modified and no upstream issue was opened.
+
 ## Components and authority
 
 ```mermaid
@@ -110,14 +275,16 @@ flowchart LR
     subgraph Desktop["Resident desktop"]
         UI["Conversation and speech"]
         Client["Workflow client"]
+        Actions["Semantic action runtime and confirmation"]
         Aster["Aster iframe / imported-app sandbox"]
         UI --> Client
+        Client --> Actions
     end
     subgraph Server["AI service process - not an OS sandbox"]
         Routes["Workflow routes"]
         Host["Host lifecycle and answer gate"]
         Pi["Pi session and explicit prompt"]
-        Tools["Three bounded read-only tools"]
+        Tools["Bounded read-only home tools"]
         Graph["Fixed graph queries"]
         Reader["Configured SQLite reader"]
         Model["Provider adapter / server-side credentials"]
@@ -128,17 +295,16 @@ flowchart LR
         Tools --> Graph
         Tools --> Reader
     end
-    Client -->|"start / steer / cancel"| Routes
-    Routes -->|"SSE lifecycle / settled answer"| Client
+    Client -->|"start / steer / cancel / action result"| Routes
+    Routes -->|"SSE lifecycle / action request / settled answer"| Client
     Graph --> Neo4j["Scoped home_simulator import"]
     Reader --> SQLite["Configured readings database"]
     Model --> Provider["Selected LLM provider"]
 ```
 
-There is deliberately no workflow-to-Aster action or DOM edge. Preserve Aster's
-iframe isolation and the narrow `desktop-host` boundary: no imported app
-content, DOM, or arbitrary globals are exposed. A future desktop-action bridge
-must preserve [ADR 0003](../adr/0003-trusted-desktop-boundary.md).
+The semantic action runtime uses the existing narrow `desktop-host` boundary.
+Aster's iframe isolation remains intact: no imported app content, DOM, or
+arbitrary globals are exposed ([ADR 0003](../adr/0003-trusted-desktop-boundary.md)).
 
 Only explicitly configured sources and capabilities execute. Model output and
 graph connection metadata grant no network or filesystem authority. Personal
@@ -222,7 +388,7 @@ fetch current contents, not reuse a previous answer.
 With `HOME_PROVIDER=simulator` the stack selects the Home Simulator instead of
 the graph ([ADR 0009](../adr/0009-home-simulator-host-bridge.md)): when
 `HOME_SIMULATOR_BRIDGE_URL` is set the workflow offers exactly five read-only
-tools instead of the graph and SQLite tools: `query_sensor_data`, `get_context`,
+Home Simulator tools instead of the graph and SQLite tools: `query_sensor_data`, `get_context`,
 `query_ontology`, `query_weather` and `get_agenda`
 ([homeSimulator.ts](../../apps/server/src/assistant/harness/homeSimulator.ts)).
 They reach the avatar role of the Home Simulator's MCP server only through a
@@ -732,10 +898,9 @@ while retaining separate client registrations, grants and token lifecycles. Memo
 policy is decided before harness integration
 ([0075](../../TASKS/0075-decide-harness-memory-and-context.md),
 [0076](../../TASKS/0076-preserve-memory-in-harness.md)); existing confirmed
-actions and steering parity are separately tracked
-([0077](../../TASKS/0077-preserve-confirmed-actions-in-harness.md),
-[0078](../../TASKS/0078-verify-harness-steering.md)). Only the sensor journey,
-memory integration, action parity, and steering verification block the planned
+actions are connected in [0077](../../TASKS/0077-preserve-confirmed-actions-in-harness.md);
+steering parity remains separately tracked in [0078](../../TASKS/0078-verify-harness-steering.md).
+Only the sensor journey, memory integration, action parity, and steering verification block the planned
 one-path convergence in task
 [0079](../../TASKS/0079-converge-on-harness-execution-path.md).
 
@@ -993,24 +1158,26 @@ and [Google server OAuth](https://developers.google.com/identity/protocols/oauth
 
 ## Existing turn path and memory
 
-The desktop workflow path is opt-in and offers no app actions. Existing
+The desktop workflow path is opt-in. Existing
 [turn orchestration](../../apps/server/src/assistant/app.ts) retains optional
 memory retrieval/recording through
 [memoryConfig.ts](../../apps/server/src/assistant/memoryConfig.ts).
-The workflow path neither retrieves nor records long-term memory.
+The workflow path shares that optional service through the host-owned Pi
+memory integration described above.
 
 [ADR 0005](../adr/0005-long-term-memory.md) defines SQLite authority, layered
 memory, provenance, retention/deletion, top-level memory consent and separate
 health consent, not per-item approval. Retrieval and asynchronous extraction
-are separate. Connecting these policies to Pi context or compaction is
-unresolved; resident conversation history is not that memory system.
+are separate. Pi refreshes permitted memory in provider context without
+archiving complete transcripts or enabling compaction; resident conversation
+history is not that memory system.
 
 The existing [assistant flow](../../packages/assistant/src/index.ts) executes
 structured actions through
 [AssistantActions.ts](../../packages/assistant/src/AssistantActions.ts), with
 desktop-side exact-action confirmation. It does not return action results into
-another model iteration. Moving actions into Pi requires a separate bridge and
-must not weaken confirmations.
+another model iteration. Workflow mode uses the separate bridge described
+above and returns only desktop-reported results to Pi.
 
 ## Behavior-test map
 
@@ -1033,6 +1200,7 @@ skips without its local Neo4j settings.
 | Opt-in actual simulator snapshot journey, source provenance, fixed-clock grounded answer and per-run audit correlation (not live/model-quality acceptance) | [workflow.test.ts](../../apps/server/src/assistant/harness/workflow.test.ts), [snapshot projection](../../apps/server/src/assistant/harness/simulatorSnapshot.test-support.ts) |
 | Actual imported schema and supported source reads, without models; local only, against the `home_simulator` Neo4j test container | [homeGraph.integration.test.ts](../../apps/server/src/assistant/harness/homeGraph.integration.test.ts) |
 | Speech-stop/steer distinction, in-transit answers, newer input | [WorkflowConversation.test.ts](../../packages/assistant/src/WorkflowConversation.test.ts) |
+| Desktop action authorization, exact GUI/voice confirmation, side ownership, cancellation and uncertain outcomes | [AssistantActions.test.ts](../../packages/assistant/src/AssistantActions.test.ts), [WorkflowConversation.test.ts](../../packages/assistant/src/WorkflowConversation.test.ts), [routes.test.ts](../../apps/server/src/assistant/harness/routes.test.ts), [DesktopAvatarOverlay.test.ts](../../apps/desktop/src/avatar/DesktopAvatarOverlay.test.ts) |
 | HTTP/SSE transport | [ServerWorkflowClient.test.ts](../../packages/assistant/src/ServerWorkflowClient.test.ts) |
 | Runtime mode discovery and explicit failures | [assistantMode.test.ts](../../packages/assistant/src/assistantMode.test.ts), [DesktopAvatarOverlay.test.ts](../../apps/desktop/src/avatar/DesktopAvatarOverlay.test.ts) |
 | Home Simulator tool surface, simulated now, unavailable reporting, sensor read clamping and result bounds | [homeSimulator.test.ts](../../apps/server/src/assistant/harness/homeSimulator.test.ts) |

@@ -35,6 +35,16 @@ existing turn path rather than forcing steering and cancellation into its
 one-generation text stream. Keep Pi-specific mechanics internal to the server
 harness; do not introduce a generic workflow framework or plugin registry.
 
+Follow-up implementation (tasks 0118-0120, 2026-12-10) retains a paused main
+session in process while an isolated bounded side session runs, then refreshes
+household context before resuming it. This does not add process-restart
+conversation recovery. A separate local deterministic rule engine persists
+configuration, deadlines, occurrence evidence and handoff attempts, not model
+transcripts. Proactive sessions are notification-only and share one leased
+avatar channel; an uncertain claimed delivery is never automatically replayed.
+These narrowly scoped lifecycle records are distinct from the optional
+developer audit and from long-term memory.
+
 The approved development-diagnosis target is an explicitly opt-in,
 development-only text audit written locally under the git-ignored
 repository-root `logs/` directory; it is implemented as described in the
@@ -68,8 +78,12 @@ convergence is implemented.
   satisfy or change memory consent, retention, or deletion policy.
 - A new workflow may repeat earlier retrieval. Longer-lived sessions, durable
   runs, caching, and additional readers require concrete journeys or measurements.
-- The workflow path currently has neither desktop actions nor long-term memory.
-  The existing turn path retains both its action and optional-memory behavior.
+- The initial workflow path had neither desktop actions nor long-term memory.
+  Task 0076 subsequently connected the existing consent-governed memory service
+  without changing its policy. Task 0077 subsequently connected registered
+  semantic desktop actions through the existing desktop-owned confirmation
+  boundary; proactive sessions still have no action authority.
+  The existing turn path retains its action and optional-memory behavior.
   Pi working context is not a replacement for layered memory.
 - [ADR 0003](0003-trusted-desktop-boundary.md) still governs Aster/desktop access;
   [ADR 0005](0005-long-term-memory.md) still governs memory consent, provenance,

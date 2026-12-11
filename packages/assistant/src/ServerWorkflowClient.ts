@@ -1,10 +1,20 @@
-import type { ConversationMessage } from "./index.js";
+import type { AssistantAppContext, ConversationMessage } from "./index.js";
+import type { AssistantActionInvocation, AvailableAppAction } from "./AssistantActions.js";
+
+export interface WorkflowActionResult {
+  readonly status: "completed" | "cancelled" | "failed" | "uncertain";
+  readonly message: string;
+}
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 /** Lifecycle events of one server-side companion workflow. */
 export type CompanionWorkflowEvent =
   | { readonly type: "started"; readonly workflowId: string; readonly sequence: number }
+  | { readonly type: "action"; readonly workflowId: string; readonly sequence: number; readonly sessionId: string; readonly requestId: string; readonly invocation: AssistantActionInvocation }
+  | { readonly type: "action_cancelled"; readonly workflowId: string; readonly sequence: number; readonly requestId: string }
+  | { readonly type: "session"; readonly workflowId: string; readonly sequence: number; readonly sessionId: string; readonly state: "paused" | "running" }
+  | { readonly type: "side_result"; readonly workflowId: string; readonly sequence: number; readonly sessionId: string; readonly inputId: string; readonly outcome: "answer" | "failed" | "cancelled"; readonly text: string }
   | { readonly type: "answer"; readonly workflowId: string; readonly sequence: number; readonly inputId: string; readonly text: string }
   | { readonly type: "failed"; readonly workflowId: string; readonly sequence: number; readonly code: string; readonly residentMessage: string }
   | { readonly type: "cancelled"; readonly workflowId: string; readonly sequence: number };
@@ -14,6 +24,8 @@ export interface CompanionWorkflowStartRequest {
   readonly workflowId: string;
   readonly inputId: string;
   readonly messages: readonly ConversationMessage[];
+  readonly availableActions?: readonly AvailableAppAction[];
+  readonly appContext?: AssistantAppContext;
   readonly signal: AbortSignal;
 }
 
@@ -23,6 +35,9 @@ export interface CompanionWorkflowClient {
   start(request: CompanionWorkflowStartRequest): AsyncIterable<CompanionWorkflowEvent>;
   steer(request: { readonly workflowId: string; readonly inputId: string; readonly text: string }): Promise<CompanionSteerResult>;
   cancel(workflowId: string): Promise<void>;
+  resume(workflowId: string, sessionId: string): Promise<void>;
+  cancelSide(workflowId: string, sessionId: string): Promise<void>;
+  actionResult(workflowId: string, sessionId: string, requestId: string, result: WorkflowActionResult): Promise<"accepted" | "conflict">;
 }
 
 export interface ServerWorkflowClientOptions {
@@ -44,6 +59,24 @@ function decodeEvent(json: string, workflowId: string, expectedSequence: number)
   const base = { workflowId, sequence: expectedSequence };
   if (value.type === "started") return { type: "started", ...base };
   if (value.type === "cancelled") return { type: "cancelled", ...base };
+  if (value.type === "action_cancelled" && typeof value.requestId === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(value.requestId)) {
+    return { type: "action_cancelled", ...base, requestId: value.requestId };
+  }
+  if (value.type === "action" && typeof value.sessionId === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(value.sessionId) &&
+      typeof value.requestId === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(value.requestId) &&
+      isRecord(value.invocation) && typeof value.invocation.id === "string" && value.invocation.id.length <= 128 &&
+      isRecord(value.invocation.arguments)) {
+    return { type: "action", ...base, sessionId: value.sessionId, requestId: value.requestId,
+      invocation: { id: value.invocation.id, arguments: value.invocation.arguments } };
+  }
+  if (value.type === "session" && typeof value.sessionId === "string" && (value.state === "paused" || value.state === "running")) {
+    return { type: "session", ...base, sessionId: value.sessionId, state: value.state };
+  }
+  if (value.type === "side_result" && typeof value.sessionId === "string" && typeof value.inputId === "string" &&
+      (value.outcome === "answer" || value.outcome === "failed" || value.outcome === "cancelled") &&
+      typeof value.text === "string" && value.text.trim() && value.text.length <= MAX_TEXT) {
+    return { type: "side_result", ...base, sessionId: value.sessionId, inputId: value.inputId, outcome: value.outcome, text: value.text };
+  }
   if (
     value.type === "answer" &&
     typeof value.inputId === "string" &&
@@ -102,6 +135,8 @@ export class ServerWorkflowClient implements CompanionWorkflowClient {
         workflowId: request.workflowId,
         inputId: request.inputId,
         messages: request.messages,
+        ...(request.availableActions ? { availableActions: request.availableActions } : {}),
+        ...(request.appContext ? { appContext: request.appContext } : {}),
       }),
       signal: request.signal,
     });
@@ -131,7 +166,7 @@ export class ServerWorkflowClient implements CompanionWorkflowClient {
           if (data) {
             const event = decodeEvent(data, request.workflowId, sequence++);
             yield event;
-            if (event.type !== "started") return;
+            if (event.type === "answer" || event.type === "failed" || event.type === "cancelled") return;
           }
           delimiter = buffer.search(/\r?\n\r?\n/);
         }
@@ -165,5 +200,32 @@ export class ServerWorkflowClient implements CompanionWorkflowClient {
       body: "{}",
     });
     if (!response.ok && response.status !== 409) throw await serverError(response);
+  }
+
+  async resume(workflowId: string, sessionId: string): Promise<void> {
+    const response = await this.fetcher(`${this.endpoint}/${encodeURIComponent(workflowId)}/resume`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId }),
+    });
+    if (!response.ok) throw await serverError(response);
+    const result: unknown = await response.json();
+    if (!isRecord(result) || result.status !== "accepted") throw new Error("Invalid resume acknowledgement.");
+  }
+
+  async cancelSide(workflowId: string, sessionId: string): Promise<void> {
+    const response = await this.fetcher(`${this.endpoint}/${encodeURIComponent(workflowId)}/side/cancel`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId }),
+    });
+    if (!response.ok && response.status !== 409) throw await serverError(response);
+  }
+
+  async actionResult(workflowId: string, sessionId: string, requestId: string, result: WorkflowActionResult): Promise<"accepted" | "conflict"> {
+    const response = await this.fetcher(`${this.endpoint}/${encodeURIComponent(workflowId)}/actions/result`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId, requestId, result }),
+    });
+    const payload: unknown = await response.json();
+    if (response.ok && isRecord(payload) && payload.status === "accepted") return "accepted";
+    if (response.status === 409 && isRecord(payload) && payload.status === "conflict") return "conflict";
+    throw new Error("The desktop action result could not be acknowledged; its outcome may be uncertain.");
   }
 }

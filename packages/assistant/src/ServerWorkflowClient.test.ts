@@ -25,12 +25,15 @@ describe("server workflow client", () => {
     const fetch = vi.fn(async () =>
       sse([
         { type: "started", workflowId: "workflow-1", sequence: 0 },
-        { type: "answer", workflowId: "workflow-1", sequence: 1, inputId: "input-1", text: "Hoi" },
+        { type: "session", workflowId: "workflow-1", sequence: 1, sessionId: "session-1", state: "paused" },
+        { type: "side_result", workflowId: "workflow-1", sequence: 2, sessionId: "side-1", inputId: "input-1", outcome: "answer", text: "Zijtaak klaar." },
+        { type: "session", workflowId: "workflow-1", sequence: 3, sessionId: "session-1", state: "running" },
+        { type: "answer", workflowId: "workflow-1", sequence: 4, inputId: "input-1", text: "Hoi" },
       ]));
     const events = await collect(new ServerWorkflowClient({ baseUrl: "/api/", fetch }));
     expect(fetch).toHaveBeenCalledWith("/api/assistant/workflows", expect.objectContaining({ method: "POST" }));
     expect(JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual(request);
-    expect(events.map((event) => event.type)).toEqual(["started", "answer"]);
+    expect(events.map((event) => event.type)).toEqual(["started", "session", "side_result", "session", "answer"]);
   });
 
   it("rejects out-of-order, foreign and malformed events", async () => {
@@ -38,6 +41,8 @@ describe("server workflow client", () => {
     await expect(out([{ type: "answer", workflowId: "workflow-1", sequence: 1, inputId: "i", text: "x" }])).rejects.toThrow(/stale/);
     await expect(out([{ type: "started", workflowId: "other", sequence: 0 }])).rejects.toThrow(/stale/);
     await expect(out([{ type: "answer", workflowId: "workflow-1", sequence: 0, inputId: "i", text: "" }])).rejects.toThrow(/invalid/);
+    await expect(out([{ type: "action", workflowId: "workflow-1", sequence: 0, requestId: "a", sessionId: "s",
+      invocation: { id: "mail.send", arguments: "not-an-object" } }])).rejects.toThrow(/invalid/);
     await expect(collect(new ServerWorkflowClient({ fetch: async () => sse([], { "x-sodalis-workflow-id": "other" }) })))
       .rejects.toThrow(/mismatched/);
   });

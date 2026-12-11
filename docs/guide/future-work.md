@@ -21,6 +21,33 @@ conversation, personal context, and carefully controlled actions. People
 should not need to understand different internal operating modes to benefit
 from those capabilities.
 
+### Defined simulator-first follow-ups
+
+The four tasks confirmed on 2026-12-10 sequence this work. Memory integration
+in 0076, household startup context in 0119, in-process side-session
+coordination in 0118 and native opt-in reactive rules in 0120 are implemented.
+The related confirmed desktop-action bridge in 0077 is also implemented:
+
+- [0076](https://github.com/TNO/sodalis/blob/main/TASKS/0076-preserve-memory-in-harness.md)
+  integrates existing permission-governed memory into Pi.
+- [0077](https://github.com/TNO/sodalis/blob/main/TASKS/0077-preserve-confirmed-actions-in-harness.md)
+  connects existing registered desktop actions with desktop-owned confirmation.
+- [0118](https://github.com/TNO/sodalis/blob/main/TASKS/0118-session-coordination.md)
+  safely pauses a main conversation for a short side session and resumes it.
+- [0119](https://github.com/TNO/sodalis/blob/main/TASKS/0119-household-session-context.md)
+  supplies fresh, sourced household/resident context at session start/resume.
+- [0120](https://github.com/TNO/sodalis/blob/main/TASKS/0120-reactive-household-rules.md)
+  adds deterministic rules, durable deadlines, and queued notification-only
+  sessions, without automatic listening or autonomous appliance control.
+
+Memory and context can start independently; session coordination needs the
+context builder, and reactive delivery needs both. The initial data is
+synthetic, including full available resident profiles under the agreed
+signup-consent assumption; this does not change existing memory permissions
+or establish production consent validity. Real Home Assistant/account
+integration, durable LLM-run recovery, and hands-free activation remain
+separate. Rule-based reminders are not emergency monitoring.
+
 ## Real integrations and everyday capabilities
 
 Connecting Sodalis to real household systems could extend the simulated-home

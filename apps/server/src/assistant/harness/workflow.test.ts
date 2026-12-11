@@ -26,6 +26,8 @@ import { createHomeTools } from "./tools.js";
 import { CompanionWorkflows, type WorkflowEvent, type WorkflowLimits } from "./workflow.js";
 import type { CompanionAuditEvent, CompanionAuditSink } from "./audit.js";
 import { loadSimulatorSnapshot } from "./simulatorSnapshot.test-support.js";
+import { Memory, MemoryService, MockEmbedder } from "@sodalis/memory";
+import { fact, ScriptedExtractor, ScriptedGate, ScriptedReconciler } from "@sodalis/memory/testing";
 
 const ROOM = "home/bedroom";
 const SENSOR = "home/temp-sensor";
@@ -106,6 +108,9 @@ afterEach(() => {
 });
 
 async function harness(options: {
+  memory?: MemoryService;
+  context?: () => string;
+  memoryForSession?: (sessionId: string) => MemoryService | undefined;
   graph?: HomeGraph;
   simulatorBridge?: HomeSimulatorBridge;
   limits?: Partial<WorkflowLimits>;
@@ -130,15 +135,20 @@ async function harness(options: {
   const sessions: Harness["sessions"] = [];
   const graph = options.graph ?? fakeGraph();
   const workflows = new CompanionWorkflows({
+    ...(options.memory ? { memoryForSession: () => options.memory } : {}),
+    ...(options.memoryForSession ? { memoryForSession: options.memoryForSession } : {}),
     ...(options.limits ? { limits: options.limits } : {}),
     audit,
-    async createSession({ history, budget, observeModelRequest }) {
+    async createSession({ history, budget, observeModelRequest, memory, requestSideSession }) {
       const simulator = options.simulatorBridge
         ? { bridge: options.simulatorBridge, simulationTime: await options.simulatorBridge.readClock() }
         : undefined;
       const session = await createCompanionSession({
         model,
         history,
+        ...(memory ? { memory } : {}),
+        ...(requestSideSession ? { requestSideSession } : {}),
+        ...(options.context ? { appendSystemPrompt: [options.context()], refreshContext: async () => options.context!() } : {}),
         tools: createHomeTools({
           graph, reader: options.reader ?? reader, budget,
           ...(simulator ? { simulator } : {}),
@@ -176,6 +186,275 @@ async function harness(options: {
       ),
   };
 }
+
+describe("Pi memory at the workflow boundary", () => {
+  it("does not learn a synthetic rule warning as a resident fact", async () => {
+    const memory = await Memory.open({ path: ":memory:", embedder: new MockEmbedder() });
+    memory.store.recordConsent("memory", true, "test");
+    const extractor = new ScriptedExtractor(() => [fact("A warning is not a resident fact.")]);
+    const service = new MemoryService({
+      memory, gate: new ScriptedGate(() => ({ worthy: 1 })), extractor,
+      reconciler: new ScriptedReconciler(() => ({ action: "ADD" })),
+    });
+    const h = await harness({ memory: service, responses: [fauxAssistantMessage(fauxText("Consider a walk."))] });
+    try {
+      const queued = h.workflows.enqueueNotification({
+        sessionId: "notification", workflowId: "walk", inputId: "trigger",
+        messages: [{ role: "user", content: "The resident has not left today." }],
+      }, async () => true, { onEvent: () => {} });
+      if (queued.status !== "queued") throw new Error("Not queued");
+      await queued.done;
+      await service.drain();
+      expect(memory.store.listTurns()).toEqual([]);
+      h.workflows.recordNotificationDelivery("notification", "occurrence-1", "Consider a walk.");
+      h.workflows.recordNotificationDelivery("notification", "occurrence-1", "Consider a walk.");
+      h.workflows.recordNotificationDelivery("notification", "occurrence-2", "The fridge is open.");
+      await service.drain();
+      expect(memory.store.listTurns().map(({ role }) => role)).toEqual(["assistant", "assistant"]);
+      expect(memory.store.listItems()).toEqual([]);
+      expect(extractor.requests).toEqual([]);
+    } finally { await service.stop(); memory.close(); }
+  });
+
+  it("recalls dated permitted excerpts without leaking another host-bound resident or health data", async () => {
+    const make = async () => {
+      const memory = await Memory.open({ path: ":memory:", embedder: new MockEmbedder() });
+      memory.store.recordConsent("memory", true, "test");
+      const service = new MemoryService({
+        memory, gate: new ScriptedGate(() => ({ worthy: 0 })),
+        extractor: new ScriptedExtractor(() => []), reconciler: new ScriptedReconciler(() => ({ action: "ADD" })),
+        retrieval: { minSimilarity: 0 },
+      });
+
+      return { memory, service };
+    };
+    const a = await make();
+    const b = await make();
+    a.memory.store.appendTurn({ sessionId: "old", turnId: "x", role: "user", text: "Vakantie in Rome." });
+    await a.memory.addItem({ layer: "L0", subject: "user", text: "Privaat gezondheidsgeheim.", sensitivity: "health" });
+    await b.memory.addItem({ layer: "L0", subject: "user", text: "Ander bewonersgeheim." });
+    const contexts: string[] = [];
+    const h = await harness({
+      memoryForSession: (id) => id === "resident-a" ? a.service : b.service,
+      responses: [
+        fauxAssistantMessage(fauxToolCall("recall_memory", { query: "Rome" })),
+        (context) => {
+          contexts.push(JSON.stringify(context));
+          return fauxAssistantMessage(fauxText("Je was in Rome."));
+        },
+        (context) => {
+          contexts.push(JSON.stringify(context));
+          return fauxAssistantMessage(fauxText("Geen herinnering."));
+        },
+      ],
+    });
+    try {
+      const first = h.start({ sessionId: "resident-a" });
+      if (first.status !== "started") throw new Error("Not started");
+      expect(await first.done).toMatchObject({ type: "answer" });
+      expect(contexts[0]).toContain("Vakantie in Rome");
+      expect(contexts[0]).toContain("transcript");
+      expect(contexts[0]).not.toMatch(/gezondheidsgeheim|bewonersgeheim/);
+      b.memory.store.recordConsent("memory", false, "test");
+      const second = h.start({ sessionId: "resident-b", workflowId: "b" });
+      if (second.status !== "started") throw new Error("Not started");
+      await second.done;
+      expect(contexts[1]).not.toMatch(/Vakantie in Rome|gezondheidsgeheim|bewonersgeheim/);
+      expect(b.memory.store.countTurns()).toBe(0);
+    } finally {
+      await a.service.stop(); await b.service.stop();
+      a.memory.close(); b.memory.close();
+    }
+  });
+
+  it("learns permitted user turns and refreshes injected memory after correction and deletion", async () => {
+    const memory = await Memory.open({ path: ":memory:", embedder: new MockEmbedder() });
+    const extractor = new ScriptedExtractor(({ userTurn }) => userTurn.includes("Delft") ? [fact("Ik woon in Delft.")] : []);
+    const service = new MemoryService({
+      memory, gate: new ScriptedGate(() => ({ worthy: 1 })), extractor,
+      reconciler: new ScriptedReconciler(() => ({ action: "ADD" })),
+      retrieval: { minSimilarity: 0 },
+    });
+    memory.store.recordConsent("memory", true, "test");
+    const contexts: string[] = [];
+    const reply = (context: unknown) => {
+      contexts.push(JSON.stringify(context));
+      return fauxAssistantMessage(fauxText("Overweeg een wandeling."));
+    };
+    const h = await harness({ memory: service, responses: [reply, reply, reply] });
+    try {
+      const first = h.start({ question: "Ik woon in Delft." });
+      if (first.status !== "started") throw new Error("Workflow did not start.");
+      await first.done;
+      await service.drain();
+      expect(memory.store.listTurns().map(({ role }) => role)).toEqual(["user", "assistant"]);
+      expect(memory.store.listItems().map(({ text }) => text)).toEqual(["Ik woon in Delft."]);
+      const id = memory.store.listItems()[0]!.id;
+      await memory.updateItem(id, { text: "Ik woon in Leiden.", reason: "user-correction" });
+      const second = h.start({ question: "Waar woon ik?", workflowId: "w2" });
+      if (second.status !== "started") throw new Error("Workflow did not start.");
+      await second.done;
+      expect(contexts[1]).toContain("Leiden");
+      expect(contexts[1]).not.toContain("Delft");
+      memory.deleteItem(id);
+      const third = h.start({ question: "Waar woon ik?", workflowId: "w3" });
+      if (third.status !== "started") throw new Error("Workflow did not start.");
+      await third.done;
+      expect(contexts[2]).not.toContain("Leiden");
+      await service.drain();
+      expect(extractor.requests.every(({ userTurn }) => !userTurn.includes("wandeling"))).toBe(true);
+      // Reusing the accepted input identity across handoffs does not duplicate L1.
+      expect(memory.store.listTurns().filter(({ role }) => role === "user")).toHaveLength(1);
+    } finally { await service.stop(); memory.close(); }
+  });
+});
+
+describe("foreground and side sessions", () => {
+  it("isolates a short side session, waits for speech acknowledgement, then resumes the preserved main session", async () => {
+    let mainContext = "";
+    let house = "old-household-snapshot";
+    const h = await harness({ context: () => house, responses: [
+      fauxAssistantMessage(fauxToolCall("start_side_session", { purpose: "Close the curtains requested by the resident." })),
+      fauxAssistantMessage(fauxText("Waiting for the side task.")),
+      (context) => {
+        expect(JSON.stringify(context)).not.toContain("Hoe warm was het gisteren");
+        house = "refreshed-household-snapshot";
+        return fauxAssistantMessage(fauxText("Curtain control is unavailable."));
+      },
+      (context) => {
+        mainContext = JSON.stringify(context);
+        return fauxAssistantMessage(fauxText("Continuing the mail task."));
+      },
+    ] });
+    const result = h.start({ question: "Process my mail; also close the curtains." });
+    if (result.status !== "started") throw new Error("Not started");
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === "side_result")).toBe(true));
+    const side = h.events.find((event) => event.type === "side_result")!;
+    if (side.type !== "side_result") throw new Error("No side result");
+    expect(h.sessions).toHaveLength(2);
+    expect(h.workflows.activeCount).toBe(1);
+    expect(h.workflows.resume("workflow-1", "wrong-side")).toBe("conflict");
+    expect(h.workflows.steer("workflow-1", "input-2", "Use inbox only.")).toBe("accepted");
+    expect(h.workflows.resume("workflow-1", side.sessionId)).toBe("accepted");
+    expect(await result.done).toMatchObject({ type: "answer", text: "Continuing the mail task." });
+    expect(mainContext).toContain("Hoe warm was het gisteren");
+    expect(mainContext).toContain("Curtain control is unavailable");
+    expect(mainContext).toContain("refreshed-household-snapshot");
+    expect(mainContext).not.toContain("old-household-snapshot");
+    expect(mainContext).toContain("Use inbox only.");
+    expect(h.events.filter((event) => event.type === "answer")).toHaveLength(1);
+    expect(h.workflows.activeCount).toBe(0);
+  });
+});
+
+describe("queued notification sessions", () => {
+  it("yields a proactive run to resident input only after its tool has acknowledged cancellation", async () => {
+    const lookup = deferred();
+    const began = deferred();
+    const h = await harness({
+      graph: fakeGraph({ findEntities: async () => {
+        began.resolve();
+        await lookup.promise;
+        return { status: "not_found" };
+      } }),
+      responses: [
+        fauxAssistantMessage(fauxToolCall("find_entities", { query: "fridge" })),
+        fauxAssistantMessage(fauxText("Resident answer.")),
+      ],
+    });
+    h.workflows.enqueueNotification({
+      sessionId: "notification", workflowId: "proactive", inputId: "trigger",
+      messages: [{ role: "user", content: "Explain the fridge reminder." }],
+    }, async () => true, { onEvent: () => {} });
+    await began.promise;
+    const resident = h.workflows.startResident({
+      sessionId: "resident", workflowId: "foreground", inputId: "request",
+      messages: [{ role: "user", content: "Help with mail." }],
+    }, { onEvent: () => {} });
+    await Promise.resolve();
+    expect(h.sessions).toHaveLength(1);
+    lookup.resolve();
+    const started = await resident;
+    if (started.status !== "started") throw new Error("Resident not started");
+    expect(await started.done).toMatchObject({ type: "answer", text: "Resident answer." });
+  });
+
+  it("rejects duplicate handoffs and retains the main session when the side produces no answer", async () => {
+    const h = await harness({ responses: [
+      fauxAssistantMessage([
+        fauxToolCall("start_side_session", { purpose: "Find the curtain control." }),
+        fauxToolCall("start_side_session", { purpose: "Find the curtain control." }),
+      ]),
+      (context) => {
+        expect(toolResultTexts(context).join("\n")).toContain('"status":"conflict"');
+        return fauxAssistantMessage(fauxText("Waiting."));
+      },
+      fauxAssistantMessage(fauxText("")),
+      fauxAssistantMessage(fauxText("Continuing mail.")),
+    ] });
+    const result = h.start();
+    if (result.status !== "started") throw new Error("Not started");
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === "side_result")).toBe(true));
+    const side = h.events.find((event) => event.type === "side_result");
+    if (side?.type !== "side_result") throw new Error("Missing side result");
+    expect(side.outcome).toBe("failed");
+    expect(h.workflows.resume("workflow-1", side.sessionId)).toBe("accepted");
+    expect(await result.done).toMatchObject({ type: "answer", text: "Continuing mail." });
+    expect(h.sessions).toHaveLength(2);
+  });
+
+  it("cancels a side task only after its in-flight tool acknowledges abort, preserving the main task", async () => {
+    const lookup = deferred();
+    const began = deferred();
+    const h = await harness({
+      graph: fakeGraph({ findEntities: async () => {
+        began.resolve();
+        await lookup.promise;
+        return { status: "not_found" };
+      } }),
+      responses: [
+        fauxAssistantMessage(fauxToolCall("start_side_session", { purpose: "Find the curtain control." })),
+        fauxAssistantMessage(fauxText("Waiting.")),
+        fauxAssistantMessage(fauxToolCall("find_entities", { query: "curtain" })),
+        fauxAssistantMessage(fauxText("Continuing mail.")),
+      ],
+    });
+    const result = h.start({ question: "Process mail and close the curtains." });
+    if (result.status !== "started") throw new Error("Not started");
+    await began.promise;
+    const running = h.events.find((event) => event.type === "session" && event.state === "running");
+    if (running?.type !== "session") throw new Error("No side identity");
+    const cancelling = h.workflows.cancelSide("workflow-1", running.sessionId);
+    await Promise.resolve();
+    expect(h.events.some((event) => event.type === "side_result")).toBe(false);
+    lookup.resolve();
+    expect(await cancelling).toBe("cancelled");
+    expect(h.events.find((event) => event.type === "side_result")).toMatchObject({ outcome: "cancelled" });
+    expect(h.workflows.resume("workflow-1", running.sessionId)).toBe("accepted");
+    expect(await result.done).toMatchObject({ type: "answer", text: "Continuing mail." });
+  });
+
+  it("waits for presentation availability and suppresses a trigger invalidated during generation", async () => {
+    let valid = true;
+    const events: WorkflowEvent[] = [];
+    const h = await harness({ responses: [() => {
+      valid = false;
+      return fauxAssistantMessage(fauxText("The fridge is open."));
+    }] });
+    h.workflows.setPresentationBlocked(true);
+    const queued = h.workflows.enqueueNotification({
+      sessionId: "notification", workflowId: "fridge", inputId: "trigger",
+      messages: [{ role: "user", content: "Explain the fridge reminder." }],
+    }, async () => valid, {
+      onEvent: (event) => events.push(event), beforeDelivery: async () => valid,
+    });
+    if (queued.status !== "queued") throw new Error("Not queued");
+    expect(h.sessions).toHaveLength(0);
+    h.workflows.setPresentationBlocked(false);
+    expect(await queued.done).toMatchObject({ type: "cancelled" });
+    expect(events.map(({ type }) => type)).toEqual(["started", "cancelled"]);
+  });
+});
 
 function toolResultTexts(context: { messages: readonly unknown[] }): string[] {
   return context.messages
@@ -546,7 +825,7 @@ describe("companion workflow", () => {
       expect(await started(h.start())).toMatchObject({ type: "answer" });
       const request = h.auditEvents.find((event) => event.event === "model.request.context")!;
       expect(request.offeredTools).toEqual([
-        "query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda",
+        "query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda", "start_side_session",
       ].map((name) => expect.objectContaining({ name })));
       expect(request.effectiveSystemPrompt).toContain("The Home Simulator replay is read-only");
       expect(request.effectiveSystemPrompt).toContain("dialogue cannot change the simulated home");

@@ -128,7 +128,7 @@ describe("first-party app integration registry", () => {
     const pending = await runtime.invoke({ id: "sample-notes.publish", arguments: {} });
     if (pending.status !== "confirmation-required") throw new Error("Expected confirmation.");
     registration.dispose();
-    await expect(runtime.confirm(pending.pending.id)).rejects.toThrow("unregistered");
+    await expect(runtime.confirm(pending.pending.id)).rejects.toThrow(/not available|unregistered/);
     expect(execute).not.toHaveBeenCalled();
   });
 });

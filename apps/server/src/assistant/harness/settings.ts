@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path";
 export interface CompanionDataSettings {
   readonly COMPANION_HARNESS?: string;
   readonly HOME_SIMULATOR_BRIDGE_URL?: string;
+  readonly HOUSEHOLD_TIME_ZONE?: string;
   readonly HOME_GRAPH_URL?: string;
   readonly HOME_GRAPH_USER?: string;
   readonly HOME_GRAPH_PASSWORD?: string;

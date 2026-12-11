@@ -5,6 +5,8 @@ import {
   ServerLlmProvider,
   ServerWorkflowClient,
   WorkflowConversationOrchestrator,
+  HouseholdNotificationPoller,
+  ServerNotificationClient,
   readAssistantMode,
 } from "@sodalis/assistant";
 import type {
@@ -143,6 +145,7 @@ export const DesktopAvatarOverlay =
       | ConversationOrchestrator
       | WorkflowConversationOrchestrator
       | undefined;
+    let householdNotifications: HouseholdNotificationPoller | undefined;
     const configurationAbort = new AbortController();
     let speechInputListener:
       | ((controller: SpeechInputController | undefined) => void)
@@ -824,6 +827,8 @@ export const DesktopAvatarOverlay =
             ? new WorkflowConversationOrchestrator({
                 client: new ServerWorkflowClient({ baseUrl: speechApiBaseUrl }),
                 audioOutput,
+                actionRuntime: vnode.attrs.actionRuntime,
+                getAppContext: () => vnode.attrs.getAppContext?.(),
                 onChange: updateConversationView,
               })
             : new ConversationOrchestrator({
@@ -836,6 +841,18 @@ export const DesktopAvatarOverlay =
               });
           speechInput = createSpeechInput();
           speechInputListener?.(speechInput);
+          if (conversation instanceof WorkflowConversationOrchestrator) {
+            const workflowConversation = conversation;
+            householdNotifications = new HouseholdNotificationPoller({
+              client: new ServerNotificationClient({ baseUrl: speechApiBaseUrl }),
+              sessionId: workflowConversation.sessionId,
+              busy: () => !avatarScene || conversationOpen || notificationOpen || microphoneWasActive || speechOutputActive ||
+                Boolean(pendingConfirmation) || workflowConversation.notificationBusy,
+              deliver: (text) => workflowConversation.notifyHousehold(text),
+              onError: (error) => console.error("Household notifications unavailable:", error),
+            });
+            householdNotifications.start();
+          }
           m.redraw();
         }).catch((error: unknown) => {
           if (configurationAbort.signal.aborted) return;
@@ -875,10 +892,12 @@ export const DesktopAvatarOverlay =
 
       onremove() {
         configurationAbort.abort();
+        householdNotifications?.dispose();
         if (conversationOpen || notificationOpen) {
           presentation?.setMode("ambient");
         }
-        conversation?.cancelTurn();
+        if (conversation instanceof WorkflowConversationOrchestrator) conversation.cancelTurn(true);
+        else conversation?.cancelTurn();
         conversation = undefined;
         conversationOpen = false;
         notificationOpen = false;
