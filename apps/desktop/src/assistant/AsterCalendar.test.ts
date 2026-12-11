@@ -73,3 +73,39 @@ it("preserves appointment details through calendar creation and the existing edi
   await registrations.get("calendar")!.mount(reloaded, {});
   expect((await reloaded.listCalendarEvents())[0]).toMatchObject(updated);
 });
+
+it("restores extended and older appointments from a backup without partial writes for invalid details", async () => {
+  const saved = new Map<string, unknown>();
+  const extended = {
+    title: "Bingo", date: "2026-12-12", time: "15:00", endDate: "2026-12-12",
+    endTime: "16:00", location: "Teams", participants: "Anne", notes: "Pen", reminder: false,
+  };
+  const legacy = { title: "Oud", date: "2026-12-13", time: "10:00", notes: "", reminder: false };
+  let backup = { format: "aster-desktop-backup", version: 1, files: [], calendarEvents: [extended, legacy] };
+  const batch = vi.fn();
+  const runtime: {
+    importBackup?: () => Promise<void>;
+    [key: string]: unknown;
+  } = {
+    register: vi.fn(),
+    readFile: async () => [{ size: 100, text: async () => JSON.stringify(backup) }],
+    uid: () => "restored",
+    confirm: async () => true,
+    fs: {},
+    db: { batch, set: async (key: string, value: unknown) => { saved.set(key, value); } },
+    appLibrary: { restore: vi.fn() },
+    emit: vi.fn(),
+    notify: vi.fn(),
+  };
+  runInNewContext(readFileSync(resolve("public/aster/src/apps-system.js"), "utf8"), { Aster: runtime });
+  await runtime.importBackup!();
+  expect(saved.get("calendarEvents")).toEqual([
+    expect.objectContaining(extended),
+    expect.objectContaining(legacy),
+  ]);
+  batch.mockClear();
+  const invalidExtended = { ...extended, endDate: "2026-02-30" };
+  backup = { ...backup, calendarEvents: [invalidExtended] };
+  await expect(runtime.importBackup!()).rejects.toThrow("invalid calendar end date or time");
+  expect(batch).not.toHaveBeenCalled();
+});
