@@ -35,41 +35,41 @@ export const CompanionSettings = (): m.Component<{ store: CompanionPreferenceSto
           }),
         ]);
       return m("details.companion-settings", [
-        m("summary", "Speech and subtitles"),
+        m("summary", "Spraak en ondertiteling"),
         m("fieldset", [
-          m("legend", "Speech"),
+          m("legend", "Spraak"),
           m("label", [
-            m("span", `Speech speed: ${value.speechRate.toFixed(2)}x`),
+            m("span", `Spreeksnelheid: ${value.speechRate.toFixed(2)}x`),
             m("input[type=range][min=0.75][max=1.25][step=0.05]", {
               value: value.speechRate,
-              "aria-valuetext": `${value.speechRate.toFixed(2)} times normal speed`,
+              "aria-valuetext": `${value.speechRate.toFixed(2)} keer de normale snelheid`,
               oninput: (event: Event) => update({ speechRate: Number((event.currentTarget as HTMLInputElement).value) }),
             }),
           ]),
           m("label", [
-            m("span", `Pause between sentences: ${value.sentencePauseMs} ms`),
+            m("span", `Pauze tussen zinnen: ${value.sentencePauseMs} ms`),
             m("input[type=range][min=0][max=1000][step=10]", {
               value: value.sentencePauseMs,
-              "aria-valuetext": `${value.sentencePauseMs} milliseconds`,
+              "aria-valuetext": `${value.sentencePauseMs} milliseconden`,
               oninput: (event: Event) => update({ sentencePauseMs: Number((event.currentTarget as HTMLInputElement).value) }),
             }),
           ]),
-          check("shortSentences", "Ask for short, clear sentences"),
-          m("p", "Changes apply to the next response. Standard Azure voices use prosody; other voices use playback speed, which can change pitch. Pauses are added to the voice's natural pauses. Short sentences are a model instruction, not a guarantee."),
+          check("shortSentences", "Vraag om korte, duidelijke zinnen"),
+          m("p", "Wijzigingen gelden vanaf het volgende antwoord. Standaardstemmen van Azure gebruiken prosodie; bij andere stemmen kan de toonhoogte veranderen. Pauzes komen boven op de natuurlijke pauzes. Korte zinnen zijn een instructie aan het model, geen garantie."),
         ]),
         m("fieldset", [
-          m("legend", "Subtitles"),
-          check("subtitles", "Show subtitles"),
+          m("legend", "Ondertiteling"),
+          check("subtitles", "Ondertiteling tonen"),
           m("label", [
-            m("span", "Subtitle size"),
+            m("span", "Tekstgrootte"),
             m("select", {
               value: String(value.subtitleSize),
               onchange: (event: Event) => update({ subtitleSize: Number((event.currentTarget as HTMLSelectElement).value) }),
             }, [16, 20, 24, 28, 32].map((size) => m("option", { value: String(size) }, `${size} px`))),
           ]),
           m(".companion-settings-colors", [
-            color("subtitleColor", "Text color"),
-            color("subtitleBackground", "Background color"),
+            color("subtitleColor", "Tekstkleur"),
+            color("subtitleBackground", "Achtergrondkleur"),
           ]),
           m("p.companion-subtitle-preview", {
             style: {
@@ -77,11 +77,11 @@ export const CompanionSettings = (): m.Component<{ store: CompanionPreferenceSto
               color: value.subtitleColor,
               backgroundColor: value.subtitleBackground,
             },
-          }, "Sodalis: Take your time."),
+          }, "Sodalis: Neem rustig de tijd."),
           subtitleContrast(value) < 4.5
-            ? m("p.companion-settings-warning[role=alert]", "Low subtitle contrast. Choose a lighter text or darker background (or the reverse).")
+            ? m("p.companion-settings-warning[role=alert]", "Weinig contrast in de ondertiteling. Kies lichtere tekst of een donkerdere achtergrond (of andersom).")
             : null,
-          m("p", "When subtitles are off, Read response still shows the text. Confirmations and errors remain visible."),
+          m("p", "Als ondertiteling uitstaat, kun je de tekst nog zien via Antwoord lezen. Bevestigingen en fouten blijven zichtbaar."),
         ]),
         error ? m("p.connection-error[role=alert]", error) : null,
       ]);

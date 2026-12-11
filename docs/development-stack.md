@@ -405,7 +405,7 @@ The test needs `ffmpeg` on `PATH`.
   The local Whistle and Parakeet services instead **fail** an utterance
   over 30 seconds.
 - **Disclosure:** session creation reports `provider: "azure"` and
-  `cloud: true`; the conversation card then shows "Speech recognized by
+  `cloud: true`; the conversation card then shows "Spraakherkenning door
   Azure (cloud)" while the microphone is listening.
 - **Failures:** cancellation stops recognition and closes the connection.
   The speech API also closes a live recognizer if its client sends nothing
@@ -1083,11 +1083,11 @@ After Home Assistant onboarding and `HOME_ADMIN_UI=0`, open the desktop at
 `http://127.0.0.1:4176/` (not `/aster/index.html`). Wait until the avatar is
 ready; avatar and speech settings are at `http://127.0.0.1:4176/setup`.
 If assistant configuration discovery fails, its error remains visible while
-discovery retries automatically. Click the avatar or focus **Start a conversation with Sodalis** to open
-the **Talk with Sodalis** card. Type and send a short message first: the
+discovery retries automatically. Click the avatar or focus **Begin een gesprek met Sodalis** to open
+the **Praat met Sodalis** card. Type and send a short message first: the
 card should show a generated reply and Piper should speak it. This checks
 AI -> TTS without requiring microphone access. For STT -> AI -> TTS,
-click **Start microphone** (or hold **Hold to talk**), allow the browser
+click **Microfoon starten** (or hold **Houd ingedrukt om te spreken**), allow the browser
 permission prompt, speak a short Dutch phrase, and pause. The card should
 show the transcript, reply, and playback. The browser never requests mic
 access just because the desktop loaded; use the top-level localhost URL so
@@ -1097,7 +1097,7 @@ the browser grants microphone access to the Sodalis origin.
 synthetic STT transcript, TTS PCM, and Home route. It does **not** test a
 physical microphone, Dutch transcription accuracy, browser autoplay, or
 the full spoken conversation. If the avatar is not ready, check its status
-in the desktop. If a reply is shown without audio, use **Read aloud** to
+in the desktop. If a reply is shown without audio, use **Voorlezen** to
 isolate TTS and browser playback. To diagnose model errors, check that
 Ollama is running and `llama3.2:3b` appears in `ollama list`.
 

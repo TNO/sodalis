@@ -7,7 +7,7 @@ export function createSampleNotes(
   registry: AppRegistry,
   setFocused: (focused: boolean) => void,
 ) {
-  let note = "Welcome to Sample Notes.";
+  let note = "Welkom bij Sample Notes.";
   const integration = registry.register({
     id: "sample-notes",
     name: "Sample Notes",
@@ -56,8 +56,8 @@ export function createSampleNotes(
         },
       }, [
         m("h3#sample-notes-title", "Sample Notes"),
-        m("p", "A first-party app integration example. Focus the note to offer its semantic actions."),
-        m("textarea[aria-label='Sample note']", {
+        m("p", "Voorbeeld van een app-integratie. Selecteer de notitie om acties beschikbaar te maken."),
+        m("textarea[aria-label='Voorbeeldnotitie']", {
           value: note,
           maxlength: 1000,
           oninput: (event: Event) => {

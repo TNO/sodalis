@@ -20,7 +20,7 @@ describe("energy voice activity detector", () => {
     ]);
     expect(detector.process(frame(0.01), 60)).toEqual([]);
     expect(detector.process(frame(0.01), 80)).toEqual([
-      { type: "speech-end", timestampMs: 80 },
+      { type: "speech-end", timestampMs: 80, lastSpeechTimestampMs: 40 },
     ]);
   });
 
@@ -53,7 +53,7 @@ describe("energy voice activity detector", () => {
       expect(detector.process(frame(0), 440 + index * 20)).toEqual([]);
     }
     expect(detector.process(frame(0), 1140)).toEqual([
-      { type: "speech-end", timestampMs: 1140 },
+      { type: "speech-end", timestampMs: 1140, lastSpeechTimestampMs: 440 },
     ]);
   });
 });

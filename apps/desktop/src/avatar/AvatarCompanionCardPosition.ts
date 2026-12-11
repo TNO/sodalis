@@ -27,6 +27,7 @@ export function positionAvatarCompanionCard(
   avatar: DOMRectReadOnly,
   card: Pick<DOMRectReadOnly, "width" | "height">,
   dock: AvatarDockSide,
+  gap = CARD_GAP,
 ): AvatarCompanionCardPosition {
   const width = Math.min(card.width, Math.max(0, layer.width - CARD_PADDING * 2));
   const maximumHeight = Math.min(layer.height * 0.72, 432);
@@ -39,12 +40,12 @@ export function positionAvatarCompanionCard(
   const sideCandidates =
     dock === "right"
       ? [
-          avatarBounds.left - width - CARD_GAP,
-          avatarBounds.left + avatarBounds.width + CARD_GAP,
+          avatarBounds.left - width - gap,
+          avatarBounds.left + avatarBounds.width + gap,
         ]
       : [
-          avatarBounds.left + avatarBounds.width + CARD_GAP,
-          avatarBounds.left - width - CARD_GAP,
+          avatarBounds.left + avatarBounds.width + gap,
+          avatarBounds.left - width - gap,
         ];
 
   const sideBottom = Math.min(
@@ -71,11 +72,11 @@ export function positionAvatarCompanionCard(
   const verticalCandidates = [
     {
       left: avatarBounds.left + avatarBounds.width - width,
-      bottom: avatarBounds.top - CARD_GAP,
+      bottom: avatarBounds.top - gap,
     },
     {
       left: avatarBounds.left + avatarBounds.width - width,
-      top: avatarBounds.top + avatarBounds.height + CARD_GAP,
+      top: avatarBounds.top + avatarBounds.height + gap,
     },
   ];
   for (const candidate of verticalCandidates) {
@@ -106,13 +107,13 @@ export function positionAvatarCompanionCard(
   const faceBottom =
     avatarBounds.top + avatarBounds.height * FACE_HEIGHT_RATIO;
   const top = Math.min(
-    Math.max(CARD_PADDING, faceBottom + CARD_GAP),
+    Math.max(CARD_PADDING, faceBottom + gap),
     Math.max(CARD_PADDING, layer.height - CARD_PADDING - 80),
   );
   const preferredLeft =
     dock === "right"
-      ? avatarBounds.left - width - CARD_GAP
-      : avatarBounds.left + avatarBounds.width + CARD_GAP;
+      ? avatarBounds.left - width - gap
+      : avatarBounds.left + avatarBounds.width + gap;
   return {
     left: Math.max(
       CARD_PADDING,

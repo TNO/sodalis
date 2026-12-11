@@ -54,12 +54,13 @@ export interface SpeechInputControllerOptions {
   detector: VoiceActivityDetector;
   createSessionId?: () => SpeechSessionId;
   now?: () => number;
-  /** Segments shorter than this are treated as noise and never reach STT. */
+  /** Segments shorter than this are discarded instead of finalized. */
   minSegmentDurationMs?: number;
   requestVisibleFrame?: (callback: (timestampMs: number) => void) => void;
   onStateChange?: (state: Readonly<SpeechInputState>) => void;
   onSpeechStart?: (event: SpeechActivityEvent) => void;
   onSpeechEnd?: (event: SpeechActivityEvent) => void;
+  onSpeechDiscarded?: (event: SpeechActivityEvent) => void;
   onAudioChunk?: (
     chunk: SpeechAudioChunk,
     sessionId: SpeechSessionId,
@@ -215,6 +216,7 @@ export function createSpeechInputController(
     sessionId: SpeechSessionId,
     timestampMs: number,
     runGeneration: number,
+    lastSpeechTimestampMs?: number,
   ) => {
     const segmentId =
       type === "speech-start"
@@ -243,21 +245,22 @@ export function createSpeechInputController(
       activeSegmentId = undefined;
       const isTooShort =
         activeSegmentStartMs !== undefined &&
-        timestampMs - activeSegmentStartMs < minSegmentDurationMs;
+        (lastSpeechTimestampMs ?? timestampMs) - activeSegmentStartMs < minSegmentDurationMs;
       activeSegmentStartMs = undefined;
       if (capture.endSpeechSegment) {
         void queueSegmentOperation(async () => {
           await capture.endSpeechSegment?.();
           if (
             runGeneration === generation &&
-            activeSessionId === sessionId &&
-            !isTooShort
+            activeSessionId === sessionId
           ) {
-            options.onSpeechEnd?.(event);
+            if (isTooShort) options.onSpeechDiscarded?.(event);
+            else options.onSpeechEnd?.(event);
           }
         }, runGeneration);
-      } else if (!isTooShort) {
-        options.onSpeechEnd?.(event);
+      } else {
+        if (isTooShort) options.onSpeechDiscarded?.(event);
+        else options.onSpeechEnd?.(event);
       }
     }
   };
@@ -312,6 +315,7 @@ export function createSpeechInputController(
                   sessionId,
                   event.timestampMs,
                   runGeneration,
+                  event.lastSpeechTimestampMs,
                 );
               }
             },
@@ -369,7 +373,8 @@ export function createSpeechInputController(
       };
       const isTooShort =
         activeSegmentStartMs !== undefined &&
-        endTimestampMs - activeSegmentStartMs < minSegmentDurationMs;
+        (options.detector.getLastSpeechTimestampMs?.() ?? endTimestampMs) -
+          activeSegmentStartMs < minSegmentDurationMs;
       activeSegmentId = undefined;
       activeSegmentStartMs = undefined;
       if (capture.endSpeechSegment) {
@@ -377,14 +382,15 @@ export function createSpeechInputController(
           await capture.endSpeechSegment?.();
           if (
             runGeneration === generation &&
-            activeSessionId === sessionId &&
-            !isTooShort
+            activeSessionId === sessionId
           ) {
-            options.onSpeechEnd?.(event);
+            if (isTooShort) options.onSpeechDiscarded?.(event);
+            else options.onSpeechEnd?.(event);
           }
         }, runGeneration);
-      } else if (!isTooShort) {
-        options.onSpeechEnd?.(event);
+      } else {
+        if (isTooShort) options.onSpeechDiscarded?.(event);
+        else options.onSpeechEnd?.(event);
       }
     }
     await segmentOperation;

@@ -23,6 +23,7 @@ import {
 } from "@sodalis/avatar/internal/scene";
 import { createAvatarPresentationController } from "./AvatarPresentationController.js";
 import { DesktopAvatarOverlay } from "./DesktopAvatarOverlay.js";
+import * as playback from "./SpeechPlaybackController.js";
 import { AVATAR_CATALOGUE } from "./avatarCatalogue.js";
 
 const humanEntry = AVATAR_CATALOGUE.find(
@@ -95,7 +96,7 @@ describe("DesktopAvatarOverlay", () => {
     expect(readAssistantMode).toHaveBeenCalledWith(expect.objectContaining({
       baseUrl: "/api", signal: expect.any(AbortSignal),
     }));
-    host.querySelector<HTMLButtonElement>('[aria-label="Start a conversation with Sodalis"]')?.click();
+    host.querySelector<HTMLButtonElement>('[aria-label="Begin een gesprek met Sodalis"]')?.click();
     await vi.waitFor(() => expect(host.querySelector("#avatar-conversation-input")).not.toBeNull());
     const input = host.querySelector<HTMLInputElement>("#avatar-conversation-input")!;
     input.value = "Hoe warm is het?";
@@ -128,8 +129,8 @@ describe("DesktopAvatarOverlay", () => {
     mountedHost = host;
     document.body.append(host);
     m.mount(host, { view: () => m(DesktopAvatarOverlay, { actionRuntime }) });
-    await vi.waitFor(() => expect(host.querySelector('[aria-label="Start a conversation with Sodalis"]')).not.toBeNull());
-    host.querySelector<HTMLButtonElement>('[aria-label="Start a conversation with Sodalis"]')!.click();
+    await vi.waitFor(() => expect(host.querySelector('[aria-label="Begin een gesprek met Sodalis"]')).not.toBeNull());
+    host.querySelector<HTMLButtonElement>('[aria-label="Begin een gesprek met Sodalis"]')!.click();
     await vi.waitFor(() => expect(host.querySelector("#avatar-conversation-input")).not.toBeNull());
     const input = host.querySelector<HTMLInputElement>("#avatar-conversation-input")!;
     input.value = "Send mail";
@@ -152,9 +153,9 @@ describe("DesktopAvatarOverlay", () => {
     mountedHost = host;
     document.body.append(host);
     m.mount(host, { view: () => m(DesktopAvatarOverlay) });
-    await vi.waitFor(() => expect(host.querySelector('[aria-label="Start a conversation with Sodalis"]')).not.toBeNull());
-    host.querySelector<HTMLButtonElement>('[aria-label="Start a conversation with Sodalis"]')?.click();
-    await vi.waitFor(() => expect(host.textContent).toContain("Unable to configure the assistant: offline"));
+    await vi.waitFor(() => expect(host.querySelector('[aria-label="Begin een gesprek met Sodalis"]')).not.toBeNull());
+    host.querySelector<HTMLButtonElement>('[aria-label="Begin een gesprek met Sodalis"]')?.click();
+    await vi.waitFor(() => expect(host.textContent).toContain("De assistent kon niet worden ingesteld: offline"));
     expect(host.querySelector<HTMLButtonElement>(".avatar-conversation-listening")?.disabled).toBe(true);
     expect(host.querySelector<HTMLInputElement>("#avatar-conversation-input")?.disabled).toBe(true);
     expect(createInput).not.toHaveBeenCalled();
@@ -171,15 +172,15 @@ describe("DesktopAvatarOverlay", () => {
     mountedHost = host;
     document.body.append(host);
     m.mount(host, { view: () => m(DesktopAvatarOverlay, { onSpeechInput }) });
-    await vi.waitFor(() => expect(host.querySelector('[aria-label="Start a conversation with Sodalis"]')).not.toBeNull());
-    host.querySelector<HTMLButtonElement>('[aria-label="Start a conversation with Sodalis"]')!.click();
-    await vi.waitFor(() => expect(host.textContent).toContain("Retrying automatically."));
+    await vi.waitFor(() => expect(host.querySelector('[aria-label="Begin een gesprek met Sodalis"]')).not.toBeNull());
+    host.querySelector<HTMLButtonElement>('[aria-label="Begin een gesprek met Sodalis"]')!.click();
+    await vi.waitFor(() => expect(host.textContent).toContain("Opnieuw proberen volgt automatisch."));
     expect(host.querySelector<HTMLInputElement>("#avatar-conversation-input")?.disabled).toBe(true);
 
     await vi.waitFor(() => expect(readAssistantMode).toHaveBeenCalledTimes(2), { timeout: 7_000 });
     await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>("#avatar-conversation-input")?.disabled).toBe(false));
     expect(onSpeechInput.mock.calls.at(-1)?.[0]).toBeDefined();
-    expect(host.textContent).not.toContain("Unable to configure the assistant");
+    expect(host.textContent).not.toContain("De assistent kon niet worden ingesteld");
   }, 8_000);
 
   it("does not retry configuration after the overlay is removed", async () => {
@@ -207,9 +208,9 @@ describe("DesktopAvatarOverlay", () => {
     mountedHost = host;
     document.body.append(host);
     m.mount(host, { view: () => m(DesktopAvatarOverlay) });
-    await vi.waitFor(() => expect(host.querySelector('[aria-label="Start a conversation with Sodalis"]')).not.toBeNull());
-    host.querySelector<HTMLButtonElement>('[aria-label="Start a conversation with Sodalis"]')!.click();
-    await vi.waitFor(() => expect(host.textContent).toContain("Connecting to the assistant."));
+    await vi.waitFor(() => expect(host.querySelector('[aria-label="Begin een gesprek met Sodalis"]')).not.toBeNull());
+    host.querySelector<HTMLButtonElement>('[aria-label="Begin een gesprek met Sodalis"]')!.click();
+    await vi.waitFor(() => expect(host.textContent).toContain("Verbinden met de assistent."));
     expect(host.querySelector<HTMLInputElement>("#avatar-conversation-input")?.disabled).toBe(true);
     resolve("turn");
     await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>("#avatar-conversation-input")?.disabled).toBe(false));
@@ -249,7 +250,7 @@ describe("DesktopAvatarOverlay", () => {
       expect(host.querySelector(".avatar-interaction-target")).not.toBeNull();
     });
     host.querySelector<HTMLButtonElement>(
-      '[aria-label="Start a conversation with Sodalis"]',
+      '[aria-label="Begin een gesprek met Sodalis"]',
     )?.click();
     await vi.waitFor(() => {
       expect(host.querySelector("#avatar-conversation-card")).not.toBeNull();
@@ -282,7 +283,7 @@ describe("DesktopAvatarOverlay", () => {
     });
     const canvas = host.querySelector("canvas");
     expect(canvas).not.toBeNull();
-    expect(host.querySelector('[aria-label="Desktop companion"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Desktopassistent"]')).not.toBeNull();
     expect(onScene).toHaveBeenCalledWith(scene);
 
     (host.querySelector("button") as HTMLButtonElement).click();
@@ -337,7 +338,7 @@ describe("DesktopAvatarOverlay", () => {
     await vi.waitFor(() => expect(callbacks?.onSpeechStart).toBeDefined());
     await vi.waitFor(() => expect(scene.controller.load).toHaveBeenCalledOnce());
     host.querySelector<HTMLButtonElement>(
-      '[aria-label="Start a conversation with Sodalis"]',
+      '[aria-label="Begin een gesprek met Sodalis"]',
     )?.click();
     await vi.waitFor(() => {
       expect(host.querySelector(
@@ -355,6 +356,79 @@ describe("DesktopAvatarOverlay", () => {
     await vi.waitFor(() => expect(setListening).toHaveBeenCalledWith(true));
     expect(submit).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("cancels a discarded recognition without cancelling a newer utterance", async () => {
+    vi.mocked(readAssistantMode).mockResolvedValue("workflow");
+    let callbacks: SpeechInputControllerOptions | undefined;
+    const createInput = speech.createSpeechInputController;
+    vi.spyOn(speech, "createSpeechInputController").mockImplementation((options) => {
+      callbacks = options;
+      return createInput(options);
+    });
+    const signals: AbortSignal[] = [];
+    vi.spyOn(ServerSpeechToTextProvider.prototype, "createSession")
+      .mockImplementation(async ({ sessionId, signal }) => {
+        if (!signal) throw new Error("Missing recognition signal.");
+        signals.push(signal);
+        return {
+          id: sessionId,
+          events: (async function* () {
+            if (!signal.aborted) {
+              await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+            }
+          })(),
+          writeAudio: async () => undefined,
+          finish: async () => undefined,
+        };
+      });
+    const discard = vi.spyOn(WorkflowConversationOrchestrator.prototype, "discardUtterance");
+    const listen = vi.spyOn(WorkflowConversationOrchestrator.prototype, "setListening");
+    const host = document.createElement("div");
+    mountedHost = host;
+    document.body.append(host);
+    m.mount(host, { view: () => m(DesktopAvatarOverlay) });
+    await vi.waitFor(() => expect(callbacks?.onSpeechDiscarded).toBeDefined());
+
+    const event = { type: "speech-start" as const, sessionId: "mic", segmentId: "first", timestampMs: 0 };
+    callbacks?.onSpeechStart?.(event);
+    callbacks?.onSpeechStart?.({ ...event, segmentId: "second" });
+    expect(signals[0]?.aborted).toBe(true);
+    callbacks?.onSpeechDiscarded?.({ ...event, type: "speech-end", timestampMs: 100 });
+    expect(signals[1]?.aborted).toBe(false);
+    expect(discard).not.toHaveBeenCalled();
+    callbacks?.onSpeechDiscarded?.({ ...event, type: "speech-end", segmentId: "second", timestampMs: 100 });
+    expect(signals[1]?.aborted).toBe(true);
+    expect(discard).toHaveBeenCalledOnce();
+    expect(listen).toHaveBeenCalledWith(true);
+  });
+
+  it("keeps unavailable word alignment out of the conversation", async () => {
+    let options: Parameters<typeof playback.createSpeechPlaybackController>[0] | undefined;
+    const createPlayback = playback.createSpeechPlaybackController;
+    vi.spyOn(playback, "createSpeechPlaybackController").mockImplementation((next) => {
+      options = next;
+      return createPlayback(next);
+    });
+    const diagnostic = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const host = document.createElement("div");
+    mountedHost = host;
+    document.body.append(host);
+    m.mount(host, { view: () => m(DesktopAvatarOverlay) });
+    await vi.waitFor(() => expect(options?.onAlignmentError).toBeDefined());
+    await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>(
+      '[aria-label="Begin een gesprek met Sodalis"]',
+    )).not.toBeNull());
+    host.querySelector<HTMLButtonElement>('[aria-label="Begin een gesprek met Sodalis"]')?.click();
+    await vi.waitFor(() => expect(host.querySelector(".avatar-conversation-caption")).not.toBeNull());
+    const caption = host.querySelector(".avatar-conversation-caption")?.textContent;
+    options?.onAlignmentError?.(new Error("No word timings"), {
+      sessionId: "test", speechId: "test", text: "Hallo", language: "nl-NL",
+    });
+    m.redraw.sync();
+    expect(diagnostic).toHaveBeenCalledWith("Word alignment unavailable:", expect.any(Error));
+    expect(host.querySelector(".avatar-conversation-caption")?.textContent).toBe(caption);
+    expect(host.textContent).not.toContain("No word timings");
   });
 
   it("aligns the avatar floor with the live taskbar without reloading the avatar", async () => {
@@ -501,7 +575,7 @@ describe("DesktopAvatarOverlay", () => {
     });
 
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("3D avatar unavailable: WebGL unavailable");
+      expect(host.textContent).toContain("3D-avatar niet beschikbaar: WebGL unavailable");
     });
     (host.querySelector("button") as HTMLButtonElement).click();
 
@@ -526,7 +600,7 @@ describe("DesktopAvatarOverlay", () => {
     });
 
     const activate = host.querySelector<HTMLButtonElement>(
-      '[aria-label="Start a conversation with Sodalis"]',
+      '[aria-label="Begin een gesprek met Sodalis"]',
     );
     expect(activate).not.toBeNull();
     expect(activate?.getAttribute("aria-expanded")).toBe("false");
@@ -543,7 +617,7 @@ describe("DesktopAvatarOverlay", () => {
         ),
       ).not.toBeNull();
     });
-    expect(host.textContent).toContain("How do I reply to this email?");
+    expect(host.textContent).toContain("Hoe beantwoord ik deze e-mail?");
 
     const input = host.querySelector<HTMLInputElement>(
       "#avatar-conversation-input",
@@ -558,21 +632,21 @@ describe("DesktopAvatarOverlay", () => {
       expect(host.textContent).toContain("Please show me the Reply button.");
     });
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("Assistant error:");
+      expect(host.textContent).toContain("Assistentfout:");
     });
     expect(
       host.querySelector(".avatar-conversation-push-to-talk")?.textContent,
-    ).toBe("Hold to talk");
+    ).toBe("Houd ingedrukt om te spreken");
 
     host
       .querySelector<HTMLButtonElement>(".avatar-conversation-listening")
       ?.click();
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("Microphone error:");
+      expect(host.textContent).toContain("Microfoonfout:");
     });
     expect(
       host.querySelector(".avatar-conversation-listening")?.textContent,
-    ).toBe("Start microphone");
+    ).toBe("Microfoon starten");
 
     activate?.focus();
     host
@@ -642,7 +716,7 @@ describe("DesktopAvatarOverlay", () => {
     const setActiveOutput = vi.spyOn(speechInput, "setActiveOutput");
     host
       .querySelector<HTMLButtonElement>(
-        '[aria-label="Start a conversation with Sodalis"]',
+        '[aria-label="Begin een gesprek met Sodalis"]',
       )
       ?.click();
     await vi.waitFor(() => {
@@ -757,7 +831,7 @@ describe("DesktopAvatarOverlay", () => {
     await vi.waitFor(() => expect(scene.controller.load).toHaveBeenCalledOnce());
     host
       .querySelector<HTMLButtonElement>(
-        '[aria-label="Start a conversation with Sodalis"]',
+        '[aria-label="Begin een gesprek met Sodalis"]',
       )
       ?.click();
     await vi.waitFor(() => {
@@ -821,7 +895,7 @@ describe("DesktopAvatarOverlay", () => {
     });
 
     const indicator = host.querySelector<HTMLButtonElement>(
-      '[aria-label="Show 2 notifications"]',
+      '[aria-label="Toon 2 meldingen"]',
     );
     expect(indicator).not.toBeNull();
     indicator?.click();
@@ -830,8 +904,8 @@ describe("DesktopAvatarOverlay", () => {
     await vi.waitFor(() => {
       expect(host.querySelector("#avatar-notification-summary")).not.toBeNull();
     });
-    expect(host.textContent).toContain("Appointment reminder");
-    expect(host.textContent).toContain("Download complete");
+    expect(host.textContent).toContain("Herinnering afspraak");
+    expect(host.textContent).toContain("Download voltooid");
     expect(scene.controller.startMockSpeech).not.toHaveBeenCalled();
   });
 
@@ -853,18 +927,18 @@ describe("DesktopAvatarOverlay", () => {
     });
 
     host
-      .querySelector<HTMLButtonElement>('[aria-label="Show 2 notifications"]')
+      .querySelector<HTMLButtonElement>('[aria-label="Toon 2 meldingen"]')
       ?.click();
     await vi.waitFor(() => {
       expect(host.querySelector("#avatar-notification-summary")).not.toBeNull();
     });
     const indicator = host.querySelector<HTMLButtonElement>(
-      '[aria-label="Hide 2 notifications"]',
+      '[aria-label="Verberg 2 meldingen"]',
     );
     indicator?.focus();
     host
       .querySelector<HTMLButtonElement>(
-        '[aria-label="Mark Appointment reminder as read"]',
+        '[aria-label="Markeer Herinnering afspraak als gelezen"]',
       )
       ?.click();
     await vi.waitFor(() => {
@@ -873,22 +947,22 @@ describe("DesktopAvatarOverlay", () => {
     });
     expect(
       host.querySelector(".avatar-notification-indicator")?.getAttribute("aria-label"),
-    ).toBe("Show 1 notification");
+    ).toBe("Toon 1 melding");
     expect(document.activeElement).toBe(indicator);
 
     host
-      .querySelector<HTMLButtonElement>('[aria-label="Show 1 notification"]')
+      .querySelector<HTMLButtonElement>('[aria-label="Toon 1 melding"]')
       ?.click();
     await vi.waitFor(() => {
       expect(host.querySelector("#avatar-notification-summary")).not.toBeNull();
     });
     const openIndicator = host.querySelector<HTMLButtonElement>(
-      '[aria-label="Hide 1 notification"]',
+      '[aria-label="Verberg 1 melding"]',
     );
     openIndicator?.focus();
     host
       .querySelector<HTMLButtonElement>(
-        '[aria-label="Dismiss Download complete"]',
+        '[aria-label="Verwijder Download voltooid"]',
       )
       ?.click();
     await vi.waitFor(() => {
@@ -920,13 +994,13 @@ describe("DesktopAvatarOverlay", () => {
       expect(scene.controller.load).toHaveBeenCalledOnce();
     });
     host
-      .querySelector<HTMLButtonElement>('[aria-label="Show 2 notifications"]')
+      .querySelector<HTMLButtonElement>('[aria-label="Toon 2 meldingen"]')
       ?.click();
     await vi.waitFor(() => {
       expect(host.querySelector("#avatar-notification-summary")).not.toBeNull();
     });
     host
-      .querySelector<HTMLButtonElement>('[aria-label="Open Calendar"]')
+      .querySelector<HTMLButtonElement>('[aria-label="Open Agenda"]')
       ?.click();
 
     await vi.waitFor(() => {
@@ -936,7 +1010,7 @@ describe("DesktopAvatarOverlay", () => {
     expect(presentation.state.mode).toBe("ambient");
     expect(
       host.querySelector(".avatar-notification-indicator")?.getAttribute("aria-label"),
-    ).toBe("Show 1 notification");
+    ).toBe("Toon 1 melding");
   });
 
   it("shows an error when a related application cannot be opened", async () => {
@@ -960,13 +1034,13 @@ describe("DesktopAvatarOverlay", () => {
       expect(scene.controller.load).toHaveBeenCalledOnce();
     });
     host
-      .querySelector<HTMLButtonElement>('[aria-label="Show 2 notifications"]')
+      .querySelector<HTMLButtonElement>('[aria-label="Toon 2 meldingen"]')
       ?.click();
     await vi.waitFor(() => {
       expect(host.querySelector("#avatar-notification-summary")).not.toBeNull();
     });
     host
-      .querySelector<HTMLButtonElement>('[aria-label="Open Calendar"]')
+      .querySelector<HTMLButtonElement>('[aria-label="Open Agenda"]')
       ?.click();
 
     await vi.waitFor(() => {
@@ -976,7 +1050,7 @@ describe("DesktopAvatarOverlay", () => {
     expect(host.querySelector("#avatar-notification-summary")).not.toBeNull();
     expect(
       host.querySelector(".avatar-notification-indicator")?.getAttribute("aria-label"),
-    ).toBe("Hide 2 notifications");
+    ).toBe("Verberg 2 meldingen");
   });
 
   it("keeps notification controls out of an active conversation", async () => {
@@ -997,7 +1071,7 @@ describe("DesktopAvatarOverlay", () => {
     });
     host
       .querySelector<HTMLButtonElement>(
-        '[aria-label="Start a conversation with Sodalis"]',
+        '[aria-label="Begin een gesprek met Sodalis"]',
       )
       ?.click();
     await vi.waitFor(() => {
