@@ -24,6 +24,43 @@ describe("assistant runtime mode", () => {
     })).rejects.toThrow("offline");
   });
 
+  it("recovers when the gateway briefly returns 502 during assistant startup", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ mode: "workflow" }));
+    await expect(readAssistantMode({ fetch })).resolves.toBe("workflow");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a persistent 502 after bounded retries", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn(async () => new Response(null, { status: 502 }));
+      const assertion = expect(readAssistantMode({ fetch })).rejects.toThrow("HTTP 502");
+      await vi.runAllTimersAsync();
+      await assertion;
+      expect(fetch).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a pending retry", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const fetch = vi.fn(async () => new Response(null, { status: 502 }));
+      const assertion = expect(readAssistantMode({ fetch, signal: controller.signal })).rejects.toThrow();
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      controller.abort();
+      await assertion;
+      await vi.runAllTimersAsync();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("propagates cancellation to discovery", async () => {
     const abort = new AbortController();
     const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
