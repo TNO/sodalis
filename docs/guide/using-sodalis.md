@@ -10,23 +10,28 @@ Open the address supplied by your administrator, normally
 ordinary graphical applications as well as a Sodalis assistant. This local
 development address is not a production deployment.
 
-Click the avatar or dots, or focus **Start a conversation with Sodalis**, to
-open **Talk with Sodalis**. Type a message and send it. The assistant shows a
+The Sodalis controls are in Dutch; the built-in Aster applications keep their
+own interface. Click the avatar or dots, or focus **Begin een gesprek met
+Sodalis**, to open **Praat met Sodalis**. Type a message and send it. The assistant shows a
 response and, when speech output is available, speaks it.
 
 ## Speak and read
 
-Choose **Start microphone** or hold **Hold to talk**, allow microphone access
-when the browser asks, and speak. The interface shows the listening state,
+Choose **Microfoon starten** or hold **Houd ingedrukt om te spreken**, allow microphone access
+when the browser asks, and speak. The dots glow warmly while listening and
+animate differently while speaking. The interface shows the listening state,
 transcript, and response. Microphone permission is requested on activation,
-not just because the desktop was opened.
+not just because the desktop was opened. Very brief sounds are discarded, but
+energy-based detection cannot reliably distinguish every cough or background
+sound from speech and can also miss very short words.
 
-Choose **Setup** on the desktop, or open `http://127.0.0.1:4176/setup`, to
+Choose **Instellingen** on the desktop, or open `http://127.0.0.1:4176/setup`, to
 find the Assistant sidebar.
-**Speech and subtitles** offers speech pacing and subtitle options. If
-subtitles are hidden, **Read response** still exposes the text; errors and
-confirmations remain visible. The **Avatar** picker offers **Three dots** as
-an alternative to a 3D avatar. Choose **Back to desktop** when finished.
+**Spraak en ondertiteling** offers speech pacing and subtitle options. If
+subtitles are hidden, **Antwoord lezen** still exposes the text; errors and
+confirmations remain visible. If word timing is unavailable, the caption
+remains visible without highlighting. The **Avatar** picker offers **Drie
+stippen** as an alternative to a 3D avatar. Choose **Terug naar desktop** when finished.
 
 ## Ask about the simulated home
 
@@ -47,6 +52,6 @@ Check that the stack is running and that the browser has microphone permission
 if using speech. Try typing to separate microphone issues from conversation
 issues. If assistant configuration discovery fails, the desktop displays the
 error and retries automatically while it remains open. If the reply is visible but
-silent, try **Read aloud**. Ask the
+silent, try **Voorlezen**. Ask the
 administrator to consult the
 [troubleshooting reference](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#troubleshooting).

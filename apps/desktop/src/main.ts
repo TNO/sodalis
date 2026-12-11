@@ -47,7 +47,7 @@ export const DesktopShell = () => {
     sampleNotesFocused: boolean;
   } = {
     applications: [],
-    status: "Connecting to the desktop…",
+    status: "Verbinden met de desktop…",
     avatarLab: createAvatarLabState(),
     sampleNotesFocused: false,
   };
@@ -108,16 +108,16 @@ export const DesktopShell = () => {
 
   const connect = async (frame: HTMLIFrameElement) => {
     state.desktopFrame = frame;
-    state.status = "Connecting to the desktop…";
+    state.status = "Verbinden met de desktop…";
     state.error = undefined;
     try {
       const host = createAsterDesktopHost(frame);
       state.applications = await host.listApplications();
       state.host = host;
-      state.status = `Desktop ready. ${state.applications.length} built-in applications are available.`;
+      state.status = `Desktop klaar. Er zijn ${state.applications.length} ingebouwde apps beschikbaar.`;
     } catch (error) {
       state.host = undefined;
-      state.status = "The desktop connection could not be established.";
+      state.status = "De verbinding met de desktop kon niet worden gemaakt.";
       state.error = errorMessage(error);
     } finally {
       m.redraw();
@@ -155,13 +155,13 @@ export const DesktopShell = () => {
               m("span.brand-mark[aria-hidden=true]", "S"),
               m("div", [
                 m("h1", "Sodalis"),
-                m("p", "Your personal desktop"),
+                m("p", "Je persoonlijke desktop"),
               ]),
             ]),
             m(".setup-actions", [
-              m("a.setup-return", { href: "/" }, "Back to desktop"),
+              m("a.setup-return", { href: "/" }, "Terug naar desktop"),
               m(Button, {
-                label: "Open desktop settings",
+                label: "Desktopinstellingen openen",
                 disabled: !state.host,
                 onclick: () => void openSettings(),
               }),
@@ -169,7 +169,7 @@ export const DesktopShell = () => {
           ]) : null,
           m("main.desktop-layout", [
             m(
-              "section.desktop-pane[aria-label='Desktop workspace']",
+              "section.desktop-pane[aria-label='Desktopwerkruimte']",
               [
                 m(
                   ".desktop-scrollport",
@@ -180,7 +180,7 @@ export const DesktopShell = () => {
                   [
                     m(
                       "p.desktop-scroll-hint#desktop-pan-hint",
-                      "Swipe left or right within this desktop to reach off-screen controls.",
+                      "Veeg naar links of rechts binnen deze desktop om verborgen bedieningselementen te bereiken.",
                     ),
                     m("iframe", {
                       title: "Aster desktop",
@@ -224,12 +224,12 @@ export const DesktopShell = () => {
                     integrations.getCurrentAppContext(),
                   async onOpenApplication(appId) {
                     if (!state.host) {
-                      throw new Error("The desktop connection is unavailable.");
+                      throw new Error("De desktopverbinding is niet beschikbaar.");
                     }
                     await state.host.openApplication(appId);
                   },
                 }),
-                !setup ? m("a.desktop-setup-link", { href: "/setup" }, "Setup") : null,
+                !setup ? m("a.desktop-setup-link", { href: "/setup" }, "Instellingen") : null,
                 !setup && (state.error || state.presentationError)
                   ? m("p.desktop-error[role=alert]", state.error || state.presentationError)
                   : null,
@@ -237,7 +237,7 @@ export const DesktopShell = () => {
             ),
             setup ? m("aside.assistant-panel[aria-labelledby='assistant-title']", [
               m("div.assistant-heading", [
-                m("h2#assistant-title", "Assistant"),
+                m("h2#assistant-title", "Assistent"),
               ]),
               m(AvatarChoice, { selection: avatarSelection }),
               m(CompanionSettings, { store: companionPreferences }),
@@ -251,7 +251,7 @@ export const DesktopShell = () => {
                 : null,
               m(
                 "p.assistant-description",
-                "The avatar stays with the desktop while applications open and close.",
+                "De avatar blijft op de desktop terwijl apps worden geopend en gesloten.",
               ),
               m("div.desktop-status", [
                 m("span.status-indicator[aria-hidden=true]"),
@@ -266,7 +266,7 @@ export const DesktopShell = () => {
                 : null,
               m(
                 "p.assistant-note",
-                "Ask a question by voice or text in the companion card; responses use the configured assistant service.",
+                "Stel een vraag met je stem of via tekst in het gespreksvenster. Antwoorden komen van de ingestelde assistentdienst.",
               ),
             ]) : null,
           ]),

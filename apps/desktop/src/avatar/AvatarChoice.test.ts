@@ -21,9 +21,9 @@ describe("avatar selection", () => {
 
     expect(selection.selected.asset.id).toBe("sodalis-dots");
     expect(selection.entries.map((entry) => entry.asset.name)).toEqual([
-      "Male",
+      "Man",
       "Brunette",
-      "Three dots",
+      "Drie stippen",
     ]);
   });
 
@@ -46,7 +46,7 @@ describe("avatar selection", () => {
     });
     createAvatarSelection({ storage }).select("sodalis-dots");
     const asset = createAvatarSelection({ storage }).selected.asset;
-    expect(asset).toMatchObject({ presentation: "dots", name: "Three dots" });
+    expect(asset).toMatchObject({ presentation: "dots", name: "Drie stippen" });
     expect(asset).not.toHaveProperty("modelUrl");
   });
 
@@ -132,7 +132,7 @@ describe("AvatarChoice", () => {
     expect(mounted.textContent).toContain("CC BY-NC 4.0");
     radios[2]?.click();
     m.redraw.sync();
-    expect(selection.selected.asset.name).toBe("Three dots");
+    expect(selection.selected.asset.name).toBe("Drie stippen");
     expect(mounted.textContent).toContain("Sodalis abstract companion");
     expect(mounted.textContent).not.toContain("CC BY-NC 4.0");
   });

@@ -16,7 +16,6 @@ interface AvatarConversationCardAttrs {
   cloudSpeechRecognizer?: string;
   speechError?: string;
   speechOutputError?: string;
-  speechCaptionError?: string;
   userTranscript?: string;
   assistantText?: string;
   activeSpeechWordIndex?: number;
@@ -71,8 +70,8 @@ export const AvatarConversationCard =
     let card: HTMLElement | undefined;
     let resizeObserver: ResizeObserver | undefined;
     let draft = "";
-    let transcript = "How do I reply to this email?";
-    let caption = "Select Reply in the message toolbar. I can highlight it for you.";
+    let transcript = "Hoe beantwoord ik deze e-mail?";
+    let caption = "Kies Beantwoorden in de werkbalk. Ik kan het voor je aanwijzen.";
     let actionError: string | undefined;
     let pushToTalkActive = false;
     let revealedContentKey: string | undefined;
@@ -123,7 +122,7 @@ export const AvatarConversationCard =
       attrs: AvatarConversationCardAttrs,
     ) => {
       if (!action) {
-        handleActionError(new Error("Microphone input is unavailable."), attrs);
+        handleActionError(new Error("De microfoon is niet beschikbaar."), attrs);
         return;
       }
       actionError = undefined;
@@ -161,6 +160,7 @@ export const AvatarConversationCard =
         avatarBounds,
         { width: cardBounds.width, height: naturalHeight },
         dock,
+        32,
       );
       card.style.left = `${position.left}px`;
       card.style.top = `${position.top}px`;
@@ -207,35 +207,35 @@ export const AvatarConversationCard =
         const listening = speechState?.status === "listening";
         const statusMessage =
           vnode.attrs.speechError
-            ? `Microphone error: ${vnode.attrs.speechError}`
+            ? `Microfoonfout: ${vnode.attrs.speechError}`
             : vnode.attrs.conversationError
-              ? `Assistant error: ${vnode.attrs.conversationError}`
+              ? `Assistentfout: ${vnode.attrs.conversationError}`
             : vnode.attrs.assistantReady === false
-              ? "Connecting to the assistant."
+              ? "Verbinden met de assistent."
             : vnode.attrs.speechOutputError
-              ? `Speech output error: ${vnode.attrs.speechOutputError}`
+              ? `Fout bij spraakweergave: ${vnode.attrs.speechOutputError}`
             : vnode.attrs.conversationState === "awaiting-confirmation"
-              ? "An application action needs your confirmation."
+              ? "Een actie in een app vereist je bevestiging."
             : vnode.attrs.conversationState === "thinking"
-              ? "Sodalis is thinking."
+              ? "Sodalis denkt na."
               : vnode.attrs.conversationState === "transcribing"
-                ? "Transcribing speech…"
+                ? "Spraak wordt omgezet naar tekst…"
                 : vnode.attrs.conversationState === "interrupted"
-                  ? "Response interrupted."
+                  ? "Antwoord onderbroken."
             : vnode.attrs.speechOutputActive
               ? vnode.attrs.speechPlaying
-                ? "Sodalis is speaking."
-                : "Preparing speech."
+                ? "Sodalis spreekt."
+                : "Spraak wordt voorbereid."
             : speechState?.status === "error"
-                ? `Microphone unavailable: ${speechState.error ?? "Unknown error."}`
+                ? `Microfoon niet beschikbaar: ${speechState.error ?? "Onbekende fout."}`
                 : actionError
-                  ? `Microphone error: ${actionError}`
+                  ? `Microfoonfout: ${actionError}`
                   : requestingPermission
-                    ? "Requesting microphone permission…"
+                    ? "Toestemming voor de microfoon aanvragen…"
                     : listening
                       ? vnode.attrs.speechActivityMessage ??
-                        "Microphone is on. Speak to start a turn."
-                      : "Microphone is off. Hold to talk or type a message.";
+                        "De microfoon staat aan. Spreek om te beginnen."
+                      : "De microfoon staat uit. Houd de knop ingedrukt om te spreken of typ een bericht.";
 
         const startPushToTalk = () => {
           if (pushToTalkActive || requestingPermission || vnode.attrs.assistantReady === false) return;
@@ -270,7 +270,7 @@ export const AvatarConversationCard =
           } else {
             transcript = message;
             caption =
-              "Thanks for telling me. Live assistant replies are not connected yet.";
+              "Bedankt voor je bericht. De assistent is nog niet verbonden.";
           }
         };
 
@@ -278,19 +278,19 @@ export const AvatarConversationCard =
           "section#avatar-conversation-card.avatar-conversation-card[role=region][aria-labelledby=avatar-conversation-title]",
           [
             m("header.avatar-conversation-header", [
-              m("h2#avatar-conversation-title", "Talk with Sodalis"),
+              m("h2#avatar-conversation-title", "Praat met Sodalis"),
               m(
                 "button.avatar-conversation-close[type=button]",
                 {
-                  "aria-label": "Close conversation",
+                  "aria-label": "Gesprek sluiten",
                   onclick: vnode.attrs.onClose,
                 },
-                "Close",
+                "Sluiten",
               ),
             ]),
-            m(".avatar-conversation-content[tabindex=0][role=region][aria-label='Conversation transcript and status']", [
+            m(".avatar-conversation-content[tabindex=0][role=region][aria-label='Gesprek en status']", [
               m("div.avatar-conversation-transcript[aria-live=polite][aria-atomic=true]", [
-                m("p.avatar-conversation-speaker", "You"),
+                m("p.avatar-conversation-speaker", "Jij"),
                 m(
                   "p.avatar-conversation-user-text",
                   vnode.attrs.userTranscript ?? transcript,
@@ -299,7 +299,7 @@ export const AvatarConversationCard =
                 m(
                   vnode.attrs.preferences?.subtitles === false ? "details.avatar-response-transcript" : "div",
                   [
-                    vnode.attrs.preferences?.subtitles === false ? m("summary", "Read response") : null,
+                    vnode.attrs.preferences?.subtitles === false ? m("summary", "Antwoord lezen") : null,
                     m(
                       "p.avatar-conversation-caption",
                       vnode.attrs.preferences?.subtitles !== false && vnode.attrs.preferences
@@ -319,12 +319,6 @@ export const AvatarConversationCard =
                     ),
                   ],
                 ),
-                vnode.attrs.speechCaptionError && vnode.attrs.preferences?.subtitles !== false
-                  ? m(
-                    "p.avatar-conversation-caption-status[role=status]",
-                    `Word highlighting unavailable: ${vnode.attrs.speechCaptionError}`,
-                  )
-                  : null,
               ]),
               m(
                 "p.avatar-conversation-status[role=status][aria-live=polite]",
@@ -333,7 +327,7 @@ export const AvatarConversationCard =
               listening && vnode.attrs.cloudSpeechRecognizer
                 ? m(
                   "p.avatar-conversation-cloud-notice",
-                  `Speech recognized by ${vnode.attrs.cloudSpeechRecognizer} (cloud)`,
+                  `Spraakherkenning door ${vnode.attrs.cloudSpeechRecognizer} (cloud)`,
                 )
                 : null,
               m(
@@ -365,16 +359,16 @@ export const AvatarConversationCard =
                   },
                   onblur: stopPushToTalk,
                 },
-                pushToTalkActive ? "Release to stop" : "Hold to talk",
+                pushToTalkActive ? "Laat los om te stoppen" : "Houd ingedrukt om te spreken",
               ),
               pendingConfirmation
                 ? m(
                   "section.avatar-conversation-confirmation[role=group][aria-labelledby=avatar-action-confirmation-title]",
                   [
-                    m("h3#avatar-action-confirmation-title", "Confirm this action"),
+                    m("h3#avatar-action-confirmation-title", "Bevestig deze actie"),
                     m("p.avatar-conversation-confirmation-summary", pendingConfirmation.summary),
                     m("p.avatar-conversation-confirmation-phrase",
-                      `By voice, say "${pendingConfirmation.confirmationPhrase}" to approve.`),
+                      `Zeg "${pendingConfirmation.confirmationPhrase}" om te bevestigen.`),
                     m("div.avatar-conversation-confirmation-actions", [
                       m("button[type=button]", {
                         onclick: () => {
@@ -387,11 +381,11 @@ export const AvatarConversationCard =
                           });
                         },
                         disabled: !vnode.attrs.onConfirmAction,
-                      }, "Confirm action"),
+                      }, "Actie bevestigen"),
                       m("button[type=button]", {
                         onclick: () => vnode.attrs.onCancelAction?.(pendingConfirmation.id),
                         disabled: !vnode.attrs.onCancelAction,
-                      }, "Cancel action"),
+                      }, "Actie annuleren"),
                     ]),
                   ],
                 )
@@ -414,7 +408,7 @@ export const AvatarConversationCard =
                       );
                     },
                   },
-                  listening ? "Stop listening" : "Start microphone",
+                  listening ? "Microfoon stoppen" : "Microfoon starten",
                 ),
                 vnode.attrs.conversationState !== "thinking" ? m(
                   "button.avatar-conversation-speak[type=button]",
@@ -446,7 +440,7 @@ export const AvatarConversationCard =
                       });
                     },
                   },
-                  vnode.attrs.speechOutputActive ? "Stop speaking" : "Read aloud",
+                  vnode.attrs.speechOutputActive ? "Voorlezen stoppen" : "Voorlezen",
                 ) : null,
                 vnode.attrs.conversationState === "thinking"
                   ? m(
@@ -455,7 +449,7 @@ export const AvatarConversationCard =
                       onclick: vnode.attrs.onCancelTurn,
                       disabled: !vnode.attrs.onCancelTurn,
                     },
-                    "Cancel response",
+                    "Antwoord annuleren",
                   )
                   : null,
               ]),
@@ -465,12 +459,12 @@ export const AvatarConversationCard =
                 [
                   m("label.avatar-conversation-input-label", {
                     for: "avatar-conversation-input",
-                  }, "Or type a message"),
+                  }, "Of typ een bericht"),
                   m("div.avatar-conversation-input-row", [
                     m("input#avatar-conversation-input[type=text]", {
                       disabled: vnode.attrs.assistantReady === false,
                       value: draft,
-                      placeholder: "Type a message",
+                      placeholder: "Typ een bericht",
                       autocomplete: "off",
                       oninput: (event: Event) => {
                         draft = (event.currentTarget as HTMLInputElement).value;
@@ -478,7 +472,7 @@ export const AvatarConversationCard =
                     }),
                     m("button[type=submit]", {
                       disabled: !draft.trim() || vnode.attrs.assistantReady === false,
-                    }, "Send"),
+                    }, "Versturen"),
                   ]),
                 ],
               ),

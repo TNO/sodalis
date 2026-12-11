@@ -1,11 +1,14 @@
 export interface VoiceActivityEvent {
   readonly type: "speech-start" | "speech-end";
   readonly timestampMs: number;
+  /** Last frame above the energy threshold, when available. */
+  readonly lastSpeechTimestampMs?: number;
 }
 
 export interface VoiceActivityDetector {
   process(samples: Float32Array, timestampMs: number): readonly VoiceActivityEvent[];
   reset(): void;
+  getLastSpeechTimestampMs?(): number | undefined;
 }
 
 export interface EnergyVoiceActivityDetectorOptions {
@@ -39,11 +42,13 @@ export function createEnergyVoiceActivityDetector(
   let speaking = false;
   let consecutiveSpeechFrames = 0;
   let consecutiveSilenceFrames = 0;
+  let lastSpeechTimestampMs: number | undefined;
 
   const reset = () => {
     speaking = false;
     consecutiveSpeechFrames = 0;
     consecutiveSilenceFrames = 0;
+    lastSpeechTimestampMs = undefined;
   };
 
   return {
@@ -56,6 +61,7 @@ export function createEnergyVoiceActivityDetector(
       const rms = samples.length ? Math.sqrt(sumSquares / samples.length) : 0;
 
       if (rms >= thresholdRms) {
+        lastSpeechTimestampMs = timestampMs;
         consecutiveSilenceFrames = 0;
         if (speaking) return [];
         consecutiveSpeechFrames += 1;
@@ -73,10 +79,11 @@ export function createEnergyVoiceActivityDetector(
       if (consecutiveSilenceFrames >= endFrames) {
         speaking = false;
         consecutiveSilenceFrames = 0;
-        return [{ type: "speech-end", timestampMs }];
+        return [{ type: "speech-end", timestampMs, lastSpeechTimestampMs }];
       }
       return [];
     },
     reset,
+    getLastSpeechTimestampMs: () => lastSpeechTimestampMs,
   };
 }

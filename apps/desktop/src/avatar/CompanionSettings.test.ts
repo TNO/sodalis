@@ -60,7 +60,7 @@ describe("companion preferences", () => {
     expect(host.querySelector<HTMLElement>(".companion-subtitle-preview")?.style.fontSize).toBe("28px");
     store.update({ subtitleColor: "#20252b" });
     render();
-    expect(host.querySelector("[role=alert]")?.textContent).toContain("Low subtitle contrast");
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("Weinig contrast in de ondertiteling");
     m.render(host, []);
   });
 });

@@ -316,6 +316,30 @@ describe("speech input controller", () => {
     await controller.dispose();
   });
 
+  it("discards a brief noise despite the long silence used to close an utterance, then accepts speech", async () => {
+    const { capture, callbacks } = createCapture();
+    const onSpeechEnd = vi.fn();
+    const onSpeechDiscarded = vi.fn();
+    const controller = makeController(capture, {
+      detector: createEnergyVoiceActivityDetector(),
+      minSegmentDurationMs: 200,
+      onSpeechEnd,
+      onSpeechDiscarded,
+    });
+    await controller.start();
+    for (let index = 0; index < 5; index += 1) callbacks().onSamples(samples(0.2), index * 20);
+    for (let index = 5; index < 40; index += 1) callbacks().onSamples(samples(0), index * 20);
+    await vi.waitFor(() => expect(capture.endSpeechSegment).toHaveBeenCalledOnce());
+    await Promise.resolve();
+    expect(onSpeechEnd).not.toHaveBeenCalled();
+    expect(onSpeechDiscarded).toHaveBeenCalledOnce();
+
+    for (let index = 40; index < 55; index += 1) callbacks().onSamples(samples(0.2), index * 20);
+    for (let index = 55; index < 90; index += 1) callbacks().onSamples(samples(0), index * 20);
+    await vi.waitFor(() => expect(onSpeechEnd).toHaveBeenCalledOnce());
+    await controller.dispose();
+  });
+
   it("still reports onSpeechEnd for segments at or above the minimum duration", async () => {
     const { capture, callbacks } = createCapture();
     const onSpeechEnd = vi.fn();
@@ -327,12 +351,13 @@ describe("speech input controller", () => {
 
     callbacks().onSamples(samples(0.2), 20);
     callbacks().onSamples(samples(0.2), 40);
-    callbacks().onSamples(samples(0.01), 340);
+    callbacks().onSamples(samples(0.2), 340);
     callbacks().onSamples(samples(0.01), 360);
+    callbacks().onSamples(samples(0.01), 380);
 
     await vi.waitFor(() =>
       expect(onSpeechEnd).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "speech-end", timestampMs: 360 }),
+        expect.objectContaining({ type: "speech-end", timestampMs: 380 }),
       ),
     );
     await controller.dispose();
@@ -341,8 +366,10 @@ describe("speech input controller", () => {
   it("suppresses onSpeechEnd on push-to-talk release for too-short segments", async () => {
     const { capture, callbacks } = createCapture();
     const onSpeechEnd = vi.fn();
+    const onSpeechDiscarded = vi.fn();
     const controller = makeController(capture, {
       onSpeechEnd,
+      onSpeechDiscarded,
       minSegmentDurationMs: 300,
       now: () => 90,
     });
@@ -354,7 +381,31 @@ describe("speech input controller", () => {
 
     expect(capture.endSpeechSegment).toHaveBeenCalledOnce();
     expect(onSpeechEnd).not.toHaveBeenCalled();
+    expect(onSpeechDiscarded).toHaveBeenCalledOnce();
     expect(controller.state).toEqual({ status: "idle" });
+    await controller.dispose();
+  });
+
+  it("does not count held silence as speech when push-to-talk is released", async () => {
+    const { capture, callbacks } = createCapture();
+    const onSpeechEnd = vi.fn();
+    const onSpeechDiscarded = vi.fn();
+    const controller = makeController(capture, {
+      detector: createEnergyVoiceActivityDetector(),
+      onSpeechEnd,
+      onSpeechDiscarded,
+      minSegmentDurationMs: 200,
+      now: () => 600,
+    });
+    await controller.start();
+    callbacks().onSamples(samples(0.2), 0);
+    callbacks().onSamples(samples(0.2), 20);
+    for (let timestamp = 40; timestamp < 600; timestamp += 20) {
+      callbacks().onSamples(samples(0), timestamp);
+    }
+    await controller.stop();
+    expect(onSpeechEnd).not.toHaveBeenCalled();
+    expect(onSpeechDiscarded).toHaveBeenCalledOnce();
     await controller.dispose();
   });
 });

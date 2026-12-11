@@ -433,6 +433,17 @@ body {
 .avatar-dots span:nth-child(2) { animation-delay: 160ms; }
 .avatar-dots span:nth-child(3) { animation-delay: 320ms; }
 
+[data-presentation="dots"][data-activity="listening"] .avatar-dots {
+  border-color: #ffcf91;
+  color: #ffcb85;
+  box-shadow: inset 0 0 24px rgb(255 163 75 / 20%), 0 6px 24px rgb(0 0 0 / 20%);
+}
+
+[data-presentation="dots"][data-activity="listening"] .avatar-dots span {
+  box-shadow: 0 0 16px rgb(255 173 87 / 75%);
+  animation: avatar-dots-listen 1.8s ease-in-out infinite;
+}
+
 [data-presentation="dots"][data-activity="thinking"] .avatar-dots span {
   animation-name: avatar-dots-think;
   animation-duration: 1.5s;
@@ -441,6 +452,7 @@ body {
 }
 
 [data-presentation="dots"][data-activity="speaking"] .avatar-dots span {
+  color: #b7dcff;
   animation-name: avatar-dots-speak;
   animation-duration: 1s;
   animation-iteration-count: infinite;
@@ -459,6 +471,15 @@ body {
   font-weight: 600;
 }
 
+.avatar-dots-label--visually-hidden {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 [data-presentation="dots"] .avatar-interaction-target {
   border-radius: 18px;
 }
@@ -472,6 +493,11 @@ body {
 @keyframes avatar-dots-think {
   0%, 60%, 100% { transform: translateY(0); }
   30% { transform: translateY(-0.65rem); }
+}
+
+@keyframes avatar-dots-listen {
+  0%, 100% { transform: scale(0.9); opacity: 0.75; }
+  50% { transform: scale(1.08); opacity: 1; }
 }
 
 @keyframes avatar-dots-speak {

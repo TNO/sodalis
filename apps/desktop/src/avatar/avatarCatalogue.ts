@@ -68,7 +68,7 @@ const BRUNETTE: AvatarCatalogueEntry = {
 const MALE_THUISZORG: AvatarCatalogueEntry = {
   asset: {
     id: "sodalis-male-thuiszorg",
-    name: "Male",
+    name: "Man",
     modelUrl: `${import.meta.env.BASE_URL}avatars/sodalis-male-thuiszorg.glb`,
     profile: AVATAR_PROFILE_ID,
     // The MPFB A-pose is wider than the brunette's, which pushes the bounds-fitted camera back.
@@ -84,7 +84,7 @@ const MALE_THUISZORG: AvatarCatalogueEntry = {
 };
 
 const DOTS: AvatarCatalogueEntry = {
-  asset: { id: "sodalis-dots", name: "Three dots", presentation: "dots" },
+  asset: { id: "sodalis-dots", name: "Drie stippen", presentation: "dots" },
   attribution: {
     title: "Sodalis abstract companion",
     sourceUrl: "https://github.com/TNO/sodalis",

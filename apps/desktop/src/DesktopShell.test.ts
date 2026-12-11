@@ -35,7 +35,7 @@ describe("desktop and setup pages", () => {
     expect(root.querySelector(".assistant-panel")).toBeNull();
     expect(root.querySelector(".sodalis-shell--desktop")).not.toBeNull();
     expect(root.querySelector<HTMLAnchorElement>("a.desktop-setup-link")?.getAttribute("href")).toBe("/setup");
-    expect(root.querySelector("a.desktop-setup-link")?.textContent).toContain("Setup");
+    expect(root.querySelector("a.desktop-setup-link")?.textContent).toContain("Instellingen");
   });
 
   it.each(["/setup", "/setup/"])("keeps the existing controls available at %s", (path) => {
@@ -43,8 +43,8 @@ describe("desktop and setup pages", () => {
     m.mount(root, DesktopShell);
     expect(root.querySelector("iframe")?.getAttribute("src")).toBe("/aster/index.html");
     expect(root.querySelector("[data-testid=avatar]")).not.toBeNull();
-    expect(root.querySelector(".assistant-panel")?.textContent).toContain("Speech and subtitles");
+    expect(root.querySelector(".assistant-panel")?.textContent).toContain("Spraak en ondertiteling");
     expect(root.querySelector("a.setup-return")?.getAttribute("href")).toBe("/");
-    expect(root.querySelector(".sodalis-header")?.textContent).toContain("Open desktop settings");
+    expect(root.querySelector(".sodalis-header")?.textContent).toContain("Desktopinstellingen openen");
   });
 });

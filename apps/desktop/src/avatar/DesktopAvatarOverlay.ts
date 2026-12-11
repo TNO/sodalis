@@ -78,24 +78,24 @@ const MOCK_NOTIFICATIONS: AvatarNotification[] = [
   {
     id: "calendar-reminder",
     source: "calendar",
-    sourceLabel: "Calendar",
+    sourceLabel: "Agenda",
     type: "event-reminder",
-    title: "Appointment reminder",
-    summary: "Your calendar appointment starts in 15 minutes.",
+    title: "Herinnering afspraak",
+    summary: "Je afspraak begint over 15 minuten.",
     appId: "calendar",
-    appTitle: "Calendar",
+    appTitle: "Agenda",
     actions: ["read", "open", "dismiss"],
     read: false,
   },
   {
     id: "files-download",
     source: "files",
-    sourceLabel: "Files",
+    sourceLabel: "Bestanden",
     type: "download-complete",
-    title: "Download complete",
-    summary: "The sample report is ready in Downloads.",
+    title: "Download voltooid",
+    summary: "Het voorbeeldrapport staat klaar in Downloads.",
     appId: "files",
-    appTitle: "File Explorer",
+    appTitle: "Bestandsbeheer",
     actions: ["read", "open", "dismiss"],
     read: false,
   },
@@ -169,7 +169,6 @@ export const DesktopAvatarOverlay =
     let speechActivityMessage: string | undefined;
     let speechError: string | undefined;
     let speechOutputError: string | undefined;
-    let speechCaptionError: string | undefined;
     let conversationError: string | undefined;
     let conversationState: ConversationState = "idle";
     let conversationInterruptible = true;
@@ -188,7 +187,7 @@ export const DesktopAvatarOverlay =
       },
       onPartialError(error) {
         console.error("Interim speech recognition failed:", error);
-        speechActivityMessage = "Interim transcript unavailable; waiting for the final result.";
+        speechActivityMessage = "Tussentijdse tekst niet beschikbaar; wachten op het eindresultaat.";
         if (layer) m.redraw();
       },
     });
@@ -285,7 +284,7 @@ export const DesktopAvatarOverlay =
         activeRecognition === recognition &&
         !recognition.abortController.signal.aborted
       ) {
-        speechActivityMessage = "Speech recognition failed.";
+        speechActivityMessage = "Spraakherkenning is mislukt.";
         const normalized =
           error instanceof Error ? error : new Error(String(error));
         reportSpeechError(normalized);
@@ -351,9 +350,9 @@ export const DesktopAvatarOverlay =
                 speechActivityMessage =
                   event.type === "final"
                     ? event.text.trim()
-                      ? "Transcript ready."
-                      : "No speech recognized."
-                    : "Transcribing speech…";
+                      ? "Transcriptie klaar."
+                      : "Geen spraak herkend."
+                    : "Spraak wordt omgezet naar tekst…";
                 if (event.type === "final") {
                   if (event.text.trim()) {
                     void conversation?.submitUserMessage(event.text);
@@ -379,6 +378,7 @@ export const DesktopAvatarOverlay =
     const createSpeechInput = (): SpeechInputController =>
       createSpeechInputController({
         detector: createEnergyVoiceActivityDetector(),
+        minSegmentDurationMs: 200,
         onStateChange(state: Readonly<SpeechInputState>) {
           const active = state.status === "listening";
           if (state.status === "error") cancelRecognition();
@@ -394,7 +394,7 @@ export const DesktopAvatarOverlay =
           else if (state.status === "idle") conversation?.setListening(false);
           else if (state.status === "error") {
             conversation?.reportInputError(
-              new Error(state.error ?? "Microphone input failed."),
+              new Error(state.error ?? "De microfoon werkt niet."),
             );
           }
           if (layer) m.redraw();
@@ -409,7 +409,7 @@ export const DesktopAvatarOverlay =
         },
         onSpeechStart(event) {
           speechActivityMessage =
-            "Speech detected. Starting speech recognition…";
+            "Spraak gedetecteerd. Spraakherkenning starten…";
           beginRecognition(event.sessionId, event.segmentId);
           conversation?.setTranscribing();
           if (layer) m.redraw();
@@ -422,7 +422,7 @@ export const DesktopAvatarOverlay =
           ) {
             return;
           }
-          speechActivityMessage = "Transcribing speech…";
+          speechActivityMessage = "Spraak wordt omgezet naar tekst…";
           void recognition.writeChain
             .then(() => recognition.ready)
             .then(async () => {
@@ -439,6 +439,17 @@ export const DesktopAvatarOverlay =
             .catch((error: unknown) =>
               reportRecognitionError(recognition, error),
             );
+          if (layer) m.redraw();
+        },
+        onSpeechDiscarded(event) {
+          if (activeRecognition?.recognitionSessionId !== event.segmentId) return;
+          cancelRecognition();
+          speechActivityMessage = undefined;
+          userTranscript = undefined;
+          if (conversation instanceof WorkflowConversationOrchestrator) {
+            conversation.discardUtterance();
+          }
+          conversation?.setListening(true);
           if (layer) m.redraw();
         },
         onAudioChunk(chunk: SpeechAudioChunk, sessionId) {
@@ -490,7 +501,6 @@ export const DesktopAvatarOverlay =
           speechOutputActive = active;
           if (active) {
             activeSpeechWordIndex = undefined;
-            speechCaptionError = undefined;
           }
           syncActiveSpeechOutput();
           if (layer) m.redraw();
@@ -505,8 +515,7 @@ export const DesktopAvatarOverlay =
           if (layer) m.redraw();
         },
         onAlignmentError(error) {
-          speechCaptionError = error.message;
-          if (layer) m.redraw();
+          console.debug("Word alignment unavailable:", error);
         },
         // Barge-in stops talking; only explicit controls cancel a workflow.
         onCancelGeneration() {
@@ -516,10 +525,9 @@ export const DesktopAvatarOverlay =
 
     const speakAssistantText = async (text: string) => {
       if (!speechPlayback) {
-        throw new Error("Speech playback is unavailable.");
+        throw new Error("Spraakweergave is niet beschikbaar.");
       }
       speechOutputError = undefined;
-      speechCaptionError = undefined;
       const request: SpeechRequest = {
         sessionId: createSpeechRequestId("desktop"),
         speechId: createSpeechRequestId("speech"),
@@ -829,7 +837,7 @@ export const DesktopAvatarOverlay =
           } catch (error: unknown) {
             if (configurationAbort.signal.aborted) return;
             console.error("Unable to configure the assistant:", error);
-            conversationError = `Unable to configure the assistant: ${errorMessage(error)} Retrying automatically.`;
+            conversationError = `De assistent kon niet worden ingesteld: ${errorMessage(error)} Opnieuw proberen volgt automatisch.`;
             conversationState = "error";
             m.redraw();
             configurationRetryTimer = setTimeout(() => void configureAssistant(), 5_000);
@@ -873,7 +881,7 @@ export const DesktopAvatarOverlay =
           } catch (error: unknown) {
             if (configurationAbort.signal.aborted) return;
             console.error("Unable to configure the assistant:", error);
-            conversationError = `Unable to configure the assistant: ${errorMessage(error)} Reload to retry.`;
+            conversationError = `De assistent kon niet worden ingesteld: ${errorMessage(error)} Vernieuw de pagina om opnieuw te proberen.`;
             conversationState = "error";
             m.redraw();
           }
@@ -991,7 +999,7 @@ export const DesktopAvatarOverlay =
           const openApplication = vnode.attrs.onOpenApplication;
           if (!openApplication) {
             notificationOpenError =
-              "Opening the related application is unavailable.";
+              "De bijbehorende app kan niet worden geopend.";
             m.redraw();
             return;
           }
@@ -1012,7 +1020,7 @@ export const DesktopAvatarOverlay =
           ".desktop-avatar-layer",
           {
             role: "group",
-            "aria-label": "Desktop companion",
+            "aria-label": "Desktopassistent",
           },
           [
             m(AvatarViewport, viewportAttrs),
@@ -1047,7 +1055,6 @@ export const DesktopAvatarOverlay =
                   cloudSpeechRecognizer,
                   speechError,
                   speechOutputError,
-                  speechCaptionError,
                   conversationError,
                   assistantReady: conversation !== undefined,
                   conversationState,
@@ -1073,7 +1080,7 @@ export const DesktopAvatarOverlay =
                     }
                   },
                   onSend: async (text) => {
-                    if (!conversation) throw new Error(conversationError ?? "Assistant configuration is still loading.");
+                    if (!conversation) throw new Error(conversationError ?? "De assistent wordt nog ingesteld.");
                     await conversation.submitUserMessage(text);
                   },
                   onConversationError: (error) => {

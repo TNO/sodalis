@@ -20,7 +20,7 @@ export const AvatarChoice: m.Component<{ selection: AvatarSelection }> = {
         ),
       ),
       m("p.avatar-attribution", [
-        "Avatar model: ",
+        "Avatarmodel: ",
         m(
           "a",
           { href: attribution.sourceUrl, target: "_blank", rel: "noreferrer" },

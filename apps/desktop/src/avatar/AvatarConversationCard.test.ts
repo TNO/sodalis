@@ -47,6 +47,14 @@ describe("positionAvatarConversationCard", () => {
     expect(leftDock).toEqual({ left: 212, top: 400, maxHeight: 250 });
   });
 
+  it("allows extra conversation spacing without changing notification placement", () => {
+    const layer = bounds(0, 0, 1000, 700);
+    const avatar = bounds(800, 350, 180, 300);
+    const card = { width: 300, height: 250 };
+    expect(positionAvatarCompanionCard(layer, avatar, card, "right", 32).left).toBe(468);
+    expect(positionAvatarCompanionCard(layer, avatar, card, "right").left).toBe(488);
+  });
+
   it("keeps the card below the avatar's face when the desktop is too narrow", () => {
     const layer = bounds(0, 0, 320, 500);
     const avatar = bounds(72, 250, 176, 185);
@@ -109,7 +117,7 @@ describe("positionAvatarConversationCard", () => {
       }));
       const details = host.querySelector("details")!;
       expect(details.open).toBe(false);
-      expect(details.querySelector("summary")?.textContent).toBe("Read response");
+      expect(details.querySelector("summary")?.textContent).toBe("Antwoord lezen");
       expect(details.textContent).toContain(attrs.assistantText);
       expect(host.querySelector("[aria-current=true]")).toBeNull();
       expect(host.textContent).toContain("Hallo.");
@@ -135,7 +143,7 @@ describe("positionAvatarConversationCard", () => {
         cloudSpeechRecognizer: "Azure",
         onClose: () => undefined,
       }));
-      expect(notice()).toBe("Speech recognized by Azure (cloud)");
+      expect(notice()).toBe("Spraakherkenning door Azure (cloud)");
 
       m.render(host, m(AvatarConversationCard, {
         speechInput: speechInput("idle"),
@@ -204,7 +212,7 @@ describe("positionAvatarConversationCard", () => {
       m.render(host, null);
     });
 
-    it("distinguishes unavailable word highlighting from speech-output errors", () => {
+    it("keeps captions visible and reports actual speech-output errors", () => {
       const host = document.createElement("div");
       document.body.append(host);
 
@@ -212,16 +220,15 @@ describe("positionAvatarConversationCard", () => {
         host,
         m(AvatarConversationCard, {
           assistantText: "Een zichtbaar bijschrift.",
-          speechCaptionError: "Local alignment is unavailable.",
+          speechOutputError: "Service niet beschikbaar.",
           onClose: () => undefined,
         }),
       );
 
-      expect(
-        host.querySelector(".avatar-conversation-caption-status")?.textContent,
-      ).toBe("Word highlighting unavailable: Local alignment is unavailable.");
+      expect(host.querySelector(".avatar-conversation-caption-status")).toBeNull();
+      expect(host.querySelector(".avatar-conversation-caption")?.textContent).toBe("Een zichtbaar bijschrift.");
       expect(host.querySelector(".avatar-conversation-status")?.textContent)
-        .not.toContain("Speech output error");
+        .toContain("Fout bij spraakweergave: Service niet beschikbaar.");
 
       m.render(host, null);
     });
@@ -309,7 +316,7 @@ describe("positionAvatarConversationCard", () => {
       const button = host.querySelector<HTMLButtonElement>(
         ".avatar-conversation-speak",
       );
-      expect(button?.textContent).toBe("Stop speaking");
+      expect(button?.textContent).toBe("Voorlezen stoppen");
       button?.click();
       expect(onStopSpeaking).toHaveBeenCalledOnce();
 

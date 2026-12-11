@@ -101,12 +101,12 @@ export const AvatarNotificationPanel =
               {
                 class: "avatar-notification-action",
                 "aria-label": notification.read
-                  ? `${notification.title} is read`
-                  : `Mark ${notification.title} as read`,
+                  ? `${notification.title} is gelezen`
+                  : `Markeer ${notification.title} als gelezen`,
                 disabled: notification.read,
                 onclick: () => vnode.attrs.onRead(notification),
               },
-              "Read",
+              "Gelezen",
             );
           }
           if (action === "open") {
@@ -124,10 +124,10 @@ export const AvatarNotificationPanel =
             "button[type=button]",
             {
               class: "avatar-notification-action",
-              "aria-label": `Dismiss ${notification.title}`,
+              "aria-label": `Verwijder ${notification.title}`,
               onclick: () => vnode.attrs.onDismiss(notification),
             },
-            "Dismiss",
+            "Verwijderen",
           );
         };
 
@@ -135,18 +135,18 @@ export const AvatarNotificationPanel =
           "section#avatar-notification-summary.avatar-notification-summary[role=region][aria-labelledby=avatar-notification-title]",
           [
             m("header.avatar-notification-header", [
-              m("h2#avatar-notification-title", "Notifications"),
+              m("h2#avatar-notification-title", "Meldingen"),
               m(
                 "button[type=button]",
                 {
                   class: "avatar-notification-close",
-                  "aria-label": "Close notifications",
+                  "aria-label": "Meldingen sluiten",
                   onclick: vnode.attrs.onClose,
                 },
-                "Close",
+                "Sluiten",
               ),
             ]),
-            m("p.avatar-notification-policy", "Notifications stay silent by default."),
+            m("p.avatar-notification-policy", "Meldingen zijn standaard stil."),
             m(
               "ul.avatar-notification-list",
               vnode.attrs.notifications.map((notification) =>
@@ -156,7 +156,7 @@ export const AvatarNotificationPanel =
                   [
                     m(
                       "p.avatar-notification-source",
-                      `${notification.sourceLabel} · ${notification.type}`,
+                      notification.sourceLabel,
                     ),
                     m("h3", notification.title),
                     m("p.avatar-notification-copy", notification.summary),

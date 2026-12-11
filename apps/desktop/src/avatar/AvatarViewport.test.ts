@@ -60,7 +60,7 @@ describe("AvatarViewport", () => {
     document.body.append(host);
     const activate = vi.fn();
     const notify = vi.fn();
-    let activity: "thinking" | "speaking" = "thinking";
+    let activity: "thinking" | "speaking" | "listening" = "thinking";
     m.mount(host, {
       view: () => m(AvatarViewport, {
         asset: assetById("sodalis-dots")!,
@@ -76,7 +76,7 @@ describe("AvatarViewport", () => {
     expect(host.querySelectorAll(".avatar-dots span")).toHaveLength(3);
     expect(host.querySelector("canvas")).toBeNull();
     expect(createAvatarScene).not.toHaveBeenCalled();
-    expect(host.querySelector(".avatar-dots-label")?.textContent).toBe("Thinking");
+    expect(host.querySelector(".avatar-dots-label")?.textContent).toBe("Denkt na");
     expect(host.querySelector(".avatar-viewport")?.getAttribute("data-reduced-motion")).toBe("true");
     host.querySelector<HTMLButtonElement>(".avatar-interaction-target")?.click();
     host.querySelector<HTMLButtonElement>(".avatar-notification-indicator")?.click();
@@ -84,7 +84,12 @@ describe("AvatarViewport", () => {
     expect(notify).toHaveBeenCalledOnce();
     activity = "speaking";
     m.redraw.sync();
-    expect(host.querySelector(".avatar-dots-label")?.textContent).toBe("Speaking");
+    expect(host.querySelector(".avatar-dots-label")?.textContent).toBe("Spreekt");
+    activity = "listening";
+    m.redraw.sync();
+    expect(host.querySelector(".avatar-viewport")?.getAttribute("data-activity")).toBe("listening");
+    expect(host.querySelector(".avatar-dots-label--visually-hidden")?.textContent).toBe("Luistert");
+    expect(host.querySelector(".avatar-dots-label")?.getAttribute("aria-live")).toBe("polite");
   });
 
   it("disposes the human scene when switching to dots and reloads when switching back", async () => {
@@ -133,12 +138,12 @@ describe("AvatarViewport", () => {
       }),
     );
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("Brunette avatar ready.");
+      expect(host.textContent).toContain("Avatar Brunette is klaar.");
     });
     expect(host.querySelector(".avatar-gaze-overlay")).toBeNull();
     expect(
       host.querySelector(".avatar-viewport-status-ready")?.textContent,
-    ).toBe("Brunette avatar ready.");
+    ).toBe("Avatar Brunette is klaar.");
   });
 
   it("shows gaze diagnostics only when explicitly enabled", async () => {
@@ -179,16 +184,16 @@ describe("AvatarViewport", () => {
 
     await vi.waitFor(() => {
       expect(host.textContent).toContain(
-        "3D avatar unavailable: The GLB could not be loaded",
+        "3D-avatar niet beschikbaar: The GLB could not be loaded",
       );
     });
     const retry = host.querySelector("button");
-    expect(retry?.textContent).toBe("Retry avatar");
+    expect(retry?.textContent).toBe("Avatar opnieuw proberen");
     retry?.click();
 
     await vi.waitFor(() => {
       expect(scene.controller.load).toHaveBeenCalledTimes(2);
-      expect(host.textContent).toContain("Brunette avatar ready.");
+      expect(host.textContent).toContain("Avatar Brunette is klaar.");
     });
   });
 
@@ -207,16 +212,16 @@ describe("AvatarViewport", () => {
     });
 
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("3D avatar unavailable: WebGL unavailable");
+      expect(host.textContent).toContain("3D-avatar niet beschikbaar: WebGL unavailable");
     });
     const retry = host.querySelector("button");
-    expect(retry?.textContent).toBe("Retry avatar");
+    expect(retry?.textContent).toBe("Avatar opnieuw proberen");
     retry?.click();
 
     await vi.waitFor(() => {
       expect(createAvatarScene).toHaveBeenCalledTimes(2);
     });
-    expect(host.textContent).not.toContain("3D avatar unavailable");
+    expect(host.textContent).not.toContain("3D-avatar niet beschikbaar");
     m.mount(host, null);
     mountedHost = undefined;
     expect(scene.dispose).toHaveBeenCalledOnce();
@@ -235,13 +240,13 @@ describe("AvatarViewport", () => {
     m.mount(host, { view: () => m(AvatarViewport, { asset }) });
 
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("Brunette avatar ready.");
+      expect(host.textContent).toContain("Avatar Brunette is klaar.");
     });
     asset = MALE!;
     m.redraw.sync();
 
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("Male avatar ready.");
+      expect(host.textContent).toContain("Avatar Man is klaar.");
     });
     expect(first.dispose).toHaveBeenCalledOnce();
     expect(second.controller.load).toHaveBeenCalledWith(
@@ -274,12 +279,12 @@ describe("AvatarViewport", () => {
     asset = MALE!;
     m.redraw.sync();
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("Male avatar ready.");
+      expect(host.textContent).toContain("Avatar Man is klaar.");
     });
     finishFirstLoad?.();
     await vi.waitFor(() => expect(first.dispose).toHaveBeenCalledOnce());
 
-    expect(host.textContent).not.toContain("Brunette avatar ready.");
+    expect(host.textContent).not.toContain("Avatar Brunette is klaar.");
     expect(second.controller.load).toHaveBeenCalledOnce();
   });
 
@@ -303,13 +308,13 @@ describe("AvatarViewport", () => {
 
     await vi.waitFor(() => {
       expect(host.textContent).toContain(
-        "3D avatar unavailable: The GLB could not be loaded",
+        "3D-avatar niet beschikbaar: The GLB could not be loaded",
       );
     });
     const buttons = [...host.querySelectorAll("button")];
     expect(buttons.map((button) => button.textContent)).toEqual([
-      "Retry avatar",
-      "Switch to Brunette",
+      "Avatar opnieuw proberen",
+      "Wissel naar Brunette",
     ]);
     expect(select).not.toHaveBeenCalled();
     buttons[1]?.click();

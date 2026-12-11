@@ -38,6 +38,16 @@ interface AvatarLabAttrs {
   presentation?: AvatarPresentationController;
 }
 
+const LABELS = {
+  ambient: "Aanwezig", conversation: "Gesprek", assisting: "Helpt", notification: "Melding",
+  left: "Links", right: "Rechts", auto: "Automatisch",
+  idle: "Klaar", listening: "Luistert", thinking: "Denkt na", speaking: "Spreekt", interrupted: "Onderbroken",
+  neutral: "Neutraal", warm: "Warm", happy: "Blij", concerned: "Bezorgd", sad: "Verdrietig",
+  surprised: "Verrast", reassuring: "Geruststellend",
+  head: "Hoofd", "upper-body": "Bovenlichaam", "half-body": "Half lichaam",
+  low: "Laag", medium: "Gemiddeld", high: "Hoog",
+} as const;
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -58,7 +68,7 @@ function gazeOverlayForReadMessage(
   const y = Math.min(window.innerHeight, Math.max(0, bounds.top + bounds.height / 2));
   const xPercent = Math.round((x / Math.max(1, window.innerWidth)) * 100);
   const yPercent = Math.round((y / Math.max(1, window.innerHeight)) * 100);
-  return `Gaze target: Read message · ${xPercent}% × ${yPercent}%`;
+  return `Kijkrichting: Bericht lezen · ${xPercent}% × ${yPercent}%`;
 }
 
 export function createAvatarLabState(): AvatarLabState {
@@ -74,7 +84,7 @@ export function createAvatarLabState(): AvatarLabState {
     quality: "auto",
     reducedMotion: false,
     showGazeTarget: false,
-    gazeOverlay: "Gaze target: User",
+    gazeOverlay: "Kijkrichting: Gebruiker",
   };
 }
 
@@ -93,13 +103,13 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
       const controller = scene?.controller;
       const run = (action: () => void) =>
         report(value, () => {
-          if (!scene) throw new Error("Avatar scene is not ready.");
+          if (!scene) throw new Error("De avatarscène is nog niet klaar.");
           action();
         });
       const runPresentation = (action: () => void) =>
         report(value, () => {
           if (!presentation) {
-            throw new Error("Avatar presentation is not ready.");
+            throw new Error("De avatarweergave is nog niet klaar.");
           }
           action();
         });
@@ -110,11 +120,11 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
         m(".avatar-lab-content", [
           m(
             "p.avatar-lab-help",
-            "Developer controls use deterministic motion only; no audio service is connected.",
+            "Deze ontwikkelbediening gebruikt vaste bewegingen; er is geen audiodienst verbonden.",
           ),
           m(".avatar-lab-grid", [
             m("label.avatar-lab-field", [
-              "Presentation",
+              "Weergave",
               m(
                 "select",
                 {
@@ -127,12 +137,12 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                   },
                 },
                 AVATAR_PRESENTATION_MODES.map((mode) =>
-                  m("option", { value: mode }, mode),
+                  m("option", { value: mode }, LABELS[mode]),
                 ),
               ),
             ]),
             m("label.avatar-lab-field", [
-              "Dock",
+              "Positie",
               m(
                 "select",
                 {
@@ -145,12 +155,12 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                   },
                 },
                 AVATAR_DOCK_POSITIONS.map((dock) =>
-                  m("option", { value: dock }, dock),
+                  m("option", { value: dock }, LABELS[dock]),
                 ),
               ),
             ]),
             m("label.avatar-lab-field", [
-              "State",
+              "Status",
               m(
                 "select",
                 {
@@ -164,12 +174,12 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                   },
                 },
                 AVATAR_STATES.map((state) =>
-                  m("option", { value: state }, state),
+                  m("option", { value: state }, LABELS[state]),
                 ),
               ),
             ]),
             m("label.avatar-lab-field", [
-              "Expression",
+              "Uitdrukking",
               m(
                 "select",
                 {
@@ -183,18 +193,18 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                   },
                 },
                 AVATAR_EXPRESSIONS.map((expression) =>
-                  m("option", { value: expression }, expression),
+                  m("option", { value: expression }, LABELS[expression]),
                 ),
               ),
             ]),
             m("label.avatar-lab-field", [
-              `Intensity · ${value.affect.intensity.toFixed(2)}`,
+              `Intensiteit · ${value.affect.intensity.toFixed(2)}`,
               m("input[type=range]", {
                 min: 0,
                 max: 1,
                 step: 0.05,
                 value: value.affect.intensity,
-                "aria-label": "Expression intensity",
+                "aria-label": "Intensiteit van de uitdrukking",
                 disabled: !scene,
                 oninput: (event: Event) => {
                   const intensity = Number(
@@ -206,7 +216,7 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
               }),
             ]),
             m("label.avatar-lab-field", [
-              "Framing",
+              "Beeldkader",
               m(
                 "select",
                 {
@@ -223,12 +233,12 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                   },
                 },
                 AVATAR_FRAMINGS.map((framing) =>
-                  m("option", { value: framing }, framing),
+                  m("option", { value: framing }, LABELS[framing]),
                 ),
               ),
             ]),
             m("label.avatar-lab-field", [
-              "Quality",
+              "Kwaliteit",
               m(
                 "select",
                 {
@@ -240,8 +250,8 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                     run(() => scene?.setQuality(value.quality));
                   },
                 },
-                ["low", "medium", "high", "auto"].map((quality) =>
-                  m("option", { value: quality }, quality),
+                (["low", "medium", "high", "auto"] as const).map((quality) =>
+                  m("option", { value: quality }, LABELS[quality]),
                 ),
               ),
             ]),
@@ -260,7 +270,7 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                 });
               },
             }),
-            " Reduce incidental motion",
+            " Minder onnodige beweging",
           ]),
           m("label.avatar-lab-motion", [
             m("input[type=checkbox]", {
@@ -277,16 +287,16 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                 });
               },
             }),
-            " Show avatar on desktop",
+            " Avatar op desktop tonen",
           ]),
           m("label.avatar-lab-field", [
-            `Size · ${(presentationState?.scale ?? 1).toFixed(2)}×`,
+            `Grootte · ${(presentationState?.scale ?? 1).toFixed(2)}×`,
             m("input[type=range]", {
               min: 0.75,
               max: 1.25,
               step: 0.05,
               value: presentationState?.scale ?? 1,
-              "aria-label": "Avatar presentation size",
+              "aria-label": "Grootte van de avatar",
               disabled: !presentation,
               oninput: (event: Event) => {
                 const scale = Number(
@@ -305,13 +315,13 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                 ).checked;
               },
             }),
-            " Show gaze target on desktop",
+            " Kijkrichting op desktop tonen",
           ]),
           m(
             "output.avatar-lab-fps[aria-live=polite]",
             scene?.fps === undefined
-              ? "Render rate: measuring…"
-              : `Render rate: ${Math.round(scene.fps)} FPS`,
+              ? "Beeldsnelheid: meten…"
+              : `Beeldsnelheid: ${Math.round(scene.fps)} FPS`,
           ),
           m(".avatar-lab-actions", [
             m(
@@ -349,7 +359,7 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                   });
                 },
               },
-              "[ Read message ]",
+              "[ Bericht lezen ]",
             ),
             m(
               "button[type=button]",
@@ -359,10 +369,10 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                   run(() => {
                     attention.clear();
                     controller?.lookAt({ type: "user" });
-                    value.gazeOverlay = "Gaze target: User";
+                    value.gazeOverlay = "Kijkrichting: Gebruiker";
                   }),
               },
-              "Clear guidance",
+              "Aanwijzing wissen",
             ),
             m(
               "button[type=button]",
@@ -377,7 +387,7 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                     });
                   }),
               },
-              "Nod",
+              "Knikken",
             ),
             m(
               "button[type=button]",
@@ -389,7 +399,7 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                     value.state = "speaking";
                   }),
               },
-              "Mock speaking",
+              "Spreken nabootsen",
             ),
             m(
               "button[type=button]",
@@ -401,7 +411,7 @@ export function createAvatarLab(): m.Component<AvatarLabAttrs> {
                     value.state = "interrupted";
                   }),
               },
-              "Interrupt",
+              "Onderbreken",
             ),
           ]),
           m("output.avatar-lab-gaze[aria-live=polite]", value.gazeOverlay),
