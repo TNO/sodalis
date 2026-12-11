@@ -37,6 +37,11 @@ patch so clients do not continue running the older failure handler.
 - `src/visual-profiles.css` passes pointer events through unused space in the
   Windows File Explorer tab strip while keeping its tab buttons interactive,
   preserving access to the underlying window-drag handler.
+- `src/apps-tools.js` exposes explicit list/create/update methods on the
+  singleton Calendar window. These use its existing in-memory event list and
+  save path, return only calendar fields, and reject stale edit revisions.
+  Sodalis calls them only through `packages/desktop-host`; this does not
+  expose Aster DOM or storage to the assistant.
 - `sw.js` cache revisions are bumped when these vendored assets change.
 
 ## Consequences

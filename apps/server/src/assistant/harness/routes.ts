@@ -48,7 +48,8 @@ export function registerWorkflowRoutes(
     const availableActions = readAvailableActions(payload.availableActions);
     const appContext = readAppContext(payload.appContext);
     const { sessionId, workflowId, inputId } = payload;
-    if (!isId(sessionId) || !isId(workflowId) || !isId(inputId) || !messages || availableActions === null || appContext === null) {
+    if (!isId(sessionId) || !isId(workflowId) || !isId(inputId) || !messages || availableActions === null || appContext === null ||
+        (payload.captureTrace !== undefined && typeof payload.captureTrace !== "boolean")) {
       return errorResponse(context, "Workflow request is invalid.", 400);
     }
 
@@ -87,7 +88,15 @@ export function registerWorkflowRoutes(
         ...(availableActions ? { availableActions } : {}),
         ...(appContext ? { appContext } : {}),
       },
-      { signal: workflowSignal, onEvent: send },
+      {
+        signal: workflowSignal,
+        onEvent: send,
+        ...(payload.captureTrace === true ? {
+          onTrace(record: unknown) {
+            if (!closed) controller.enqueue(encoder.encode(`event: trace\ndata: ${JSON.stringify(record)}\n\n`));
+          },
+        } : {}),
+      },
     );
     if (result.status !== "started") {
       requestSignal.removeEventListener("abort", onRequestAbort);

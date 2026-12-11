@@ -357,6 +357,42 @@ describe("DesktopAvatarOverlay", () => {
     await vi.waitFor(() => expect(submit).toHaveBeenCalledWith(text));
   });
 
+  it("does not lose an earlier speech segment when another starts before transcription finishes", async () => {
+    let callbacks: SpeechInputControllerOptions | undefined;
+    vi.spyOn(speech, "createSpeechInputController").mockImplementation((options) => {
+      callbacks = options;
+      return { state: { status: "idle" }, start: vi.fn(async () => {}), stop: vi.fn(async () => {}),
+        dispose: vi.fn(async () => {}), setActiveOutput: vi.fn() };
+    });
+    const releases: Array<() => void> = [];
+    vi.spyOn(ServerSpeechToTextProvider.prototype, "createSession")
+      .mockImplementation(async ({ sessionId }) => ({
+        id: sessionId,
+        events: (async function* () {
+          await new Promise<void>((resolve) => releases.push(resolve));
+          yield { type: "final" as const, sessionId, text: sessionId === "first" ? "Eerste deel" : "tweede deel" };
+        })(),
+        writeAudio: async () => undefined,
+        finish: async () => undefined,
+      }));
+    const submit = vi.spyOn(ConversationOrchestrator.prototype, "submitUserMessage").mockResolvedValue(undefined);
+    const host = document.createElement("div");
+    mountedHost = host;
+    document.body.append(host);
+    m.mount(host, { view: () => m(DesktopAvatarOverlay) });
+    await vi.waitFor(() => expect(callbacks?.onSpeechStart).toBeDefined());
+    callbacks!.onSpeechStart!({ type: "speech-start", sessionId: "mic", segmentId: "first", timestampMs: 0 });
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    callbacks!.onSpeechEnd!({ type: "speech-end", sessionId: "mic", segmentId: "first", timestampMs: 1000 });
+    callbacks!.onSpeechStart!({ type: "speech-start", sessionId: "mic", segmentId: "second", timestampMs: 1200 });
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]!();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(submit).not.toHaveBeenCalled();
+    releases[0]!();
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("Eerste deel tweede deel"));
+  });
+
   it("does not send an empty final transcript to the assistant", async () => {
     const scene = createSceneHandle();
     vi.mocked(createAvatarScene).mockReturnValue(scene);

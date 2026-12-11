@@ -16,6 +16,25 @@ export interface DesktopAppContext {
   category?: string;
 }
 
+export interface CalendarEventInput {
+  readonly title: string;
+  readonly date: string;
+  readonly time: string;
+  readonly notes: string;
+  readonly reminder: boolean;
+}
+
+export interface CalendarEvent extends CalendarEventInput {
+  readonly id: string;
+  readonly revision: string;
+}
+
+export interface DesktopCalendar {
+  listEvents(): Promise<readonly CalendarEvent[]>;
+  createEvent(event: CalendarEventInput): Promise<CalendarEvent>;
+  updateEvent(id: string, revision: string, changes: Partial<CalendarEventInput>): Promise<CalendarEvent>;
+}
+
 interface AsterApplication extends DesktopApplication {
   hidden?: boolean;
   systemFeature?: boolean;
@@ -26,6 +45,12 @@ interface AsterApplication extends DesktopApplication {
 interface AsterWindowHandle {
   ready?: Promise<unknown>;
   body?: Pick<HTMLElement, "querySelector">;
+}
+
+interface AsterCalendarWindow extends AsterWindowHandle {
+  listCalendarEvents(): Promise<CalendarEvent[]>;
+  createCalendarEvent(event: CalendarEventInput): Promise<CalendarEvent>;
+  updateCalendarEvent(id: string, revision: string, changes: Partial<CalendarEventInput>): Promise<CalendarEvent>;
 }
 
 interface AsterWindow extends AsterWindowHandle {
@@ -48,11 +73,71 @@ interface AsterRuntime {
     | AsterWindowHandle
     | null
     | Promise<AsterWindowHandle | null>;
+  register(id: string, app: {
+    title: string;
+    description: string;
+    category: string;
+    systemFeature: boolean;
+    singleton: boolean;
+    width: number;
+    height: number;
+    mount: (window: { body: HTMLElement; addCleanup: (callback: () => void) => void }) => void;
+  }): void;
+}
+
+/** Registers only Sodalis-owned diagnostic UI; it is not an assistant capability. */
+export async function registerAsterDiagnosticsApp(
+  frame: HTMLIFrameElement,
+  mount: (body: HTMLElement) => () => void,
+): Promise<void> {
+  const runtime = await readyRuntime(frame);
+  if (diagnosticRuntimes.has(runtime)) return;
+  if (runtime.apps.has("sodalis-diagnostics")) {
+    throw new Error("The Sodalis diagnostics app is already registered.");
+  }
+  runtime.register("sodalis-diagnostics", {
+    title: "Gesprekslog",
+    description: "Bekijk lokaal de berichten van een gesprek.",
+    category: "Sodalis",
+    systemFeature: true,
+    singleton: true,
+    width: 820,
+    height: 600,
+    mount(window) {
+      window.addCleanup(mount(window.body));
+    },
+  });
+  diagnosticRuntimes.add(runtime);
+}
+
+/** Narrow semantic access to Aster's local calendar, never its DOM or storage. */
+export function createAsterCalendar(frame: HTMLIFrameElement): DesktopCalendar {
+  const calendar = async (): Promise<AsterCalendarWindow> => {
+    const runtime = await readyRuntime(frame);
+    if (!isAvailableApplication(runtime.apps.get("calendar"))) throw new Error("The calendar is unavailable.");
+    const window = await runtime.openApp("calendar");
+    if (!window) throw new Error("Aster could not open the calendar.");
+    await window.ready;
+    const candidate = window as Partial<AsterCalendarWindow>;
+    if (typeof candidate.listCalendarEvents !== "function" ||
+        typeof candidate.createCalendarEvent !== "function" ||
+        typeof candidate.updateCalendarEvent !== "function") {
+      throw new Error("The Aster calendar integration is unavailable.");
+    }
+    return candidate as AsterCalendarWindow;
+  };
+  return {
+    async listEvents() { return (await calendar()).listCalendarEvents(); },
+    async createEvent(event) { return (await calendar()).createCalendarEvent(event); },
+    async updateEvent(id, revision, changes) { return (await calendar()).updateCalendarEvent(id, revision, changes); },
+  };
 }
 
 interface AsterFrameWindow extends Window {
   Aster?: AsterRuntime;
 }
+
+const diagnosticRuntimes = new WeakSet<AsterRuntime>();
 
 function getRuntime(frame: HTMLIFrameElement): AsterRuntime {
   const runtime = (frame.contentWindow as AsterFrameWindow | null)?.Aster;

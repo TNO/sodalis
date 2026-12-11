@@ -17,10 +17,14 @@ import {
 import type { AvatarSceneHandle } from "@sodalis/avatar/internal/scene";
 import {
   createAsterDesktopHost,
+  createAsterCalendar,
+  registerAsterDiagnosticsApp,
   type DesktopApplication,
   type DesktopHost,
 } from "@sodalis/desktop-host";
 import { createDesktopAssistantActionRuntime } from "./assistant/createDesktopAssistantActions.js";
+import { createConversationTrace } from "./assistant/ConversationTrace.js";
+import { mountConversationTraceApp } from "./assistant/ConversationTraceApp.js";
 import { createSampleNotes } from "./integrations/SampleNotes.js";
 import "mithril-materialized/index.css";
 import "./styles.css";
@@ -90,9 +94,11 @@ export const DesktopShell = () => {
   });
   const actionRuntime = createDesktopAssistantActionRuntime({
     getHost: () => state.host,
+    getCalendar: () => state.host && state.desktopFrame ? createAsterCalendar(state.desktopFrame) : undefined,
     attention,
     integrations,
   });
+  const trace = createConversationTrace(m.redraw);
 
   const avatarSwitchOption = () => {
     const other = avatarSelection.entries.find(
@@ -112,6 +118,7 @@ export const DesktopShell = () => {
     state.error = undefined;
     try {
       const host = createAsterDesktopHost(frame);
+      await registerAsterDiagnosticsApp(frame, (body) => mountConversationTraceApp(body, trace));
       state.applications = await host.listApplications();
       state.host = host;
       state.status = `Desktop klaar. Er zijn ${state.applications.length} ingebouwde apps beschikbaar.`;
@@ -195,6 +202,7 @@ export const DesktopShell = () => {
                 ),
                 m(DesktopAvatarOverlay, {
                   asset: avatarSelection.selected.asset,
+                  trace,
                   preferences: companionPreferences,
                   reducedMotion: state.avatarLab.reducedMotion,
                   switchTo: avatarSwitchOption(),

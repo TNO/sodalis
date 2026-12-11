@@ -7,13 +7,76 @@ import {
 } from "@sodalis/avatar";
 import { createAttentionManager } from "../avatar/AttentionManager.js";
 import { createAvatarPresentationController } from "../avatar/AvatarPresentationController.js";
-import type { DesktopHost } from "@sodalis/desktop-host";
+import type { CalendarEventInput, DesktopHost } from "@sodalis/desktop-host";
 import { createAppIntegrationRegistry } from "@sodalis/app-sdk";
 import { MockMailApplication } from "./MockMailApplication.js";
 import { createDesktopAssistantActionRuntime } from "./createDesktopAssistantActions.js";
 
 describe("desktop assistant actions", () => {
   afterEach(() => document.body.replaceChildren());
+
+  it("reads local appointments and requires confirmation for exact create and edit requests", async () => {
+    const event = { id: "event-1", title: "Bingo", date: "2026-12-12", time: "15:00", notes: "", reminder: false, revision: "a".repeat(64) };
+    const calendar = {
+      listEvents: vi.fn(async () => [event]),
+      createEvent: vi.fn(async (value: CalendarEventInput) => ({ ...event, ...value })),
+      updateEvent: vi.fn(async (_id: string, _revision: string, changes: Partial<CalendarEventInput>) => ({ ...event, ...changes })),
+    };
+    const attention = createAttentionManager({
+      registry: createAttentionTargetRegistry(),
+      presentation: createAvatarPresentationController({ storage: { getItem: () => null, setItem: vi.fn() } }),
+      getAvatarController: () => undefined,
+    });
+    const actions = createDesktopAssistantActionRuntime({ attention, getHost: () => undefined, getCalendar: () => calendar });
+    expect((await actions.invoke({ id: "calendar.read", arguments: { date: event.date } })).message).toContain(event.revision);
+    const create = await actions.invoke({ id: "calendar.create", arguments: { title: "Bingo", date: event.date, time: event.time } });
+    expect(create.status).toBe("confirmation-required");
+    expect(calendar.createEvent).not.toHaveBeenCalled();
+    if (create.status !== "confirmation-required") throw new Error("Missing confirmation.");
+    expect(create.pending.summary).toContain("Bingo");
+    await actions.confirm(create.pending.id);
+    expect(calendar.createEvent).toHaveBeenCalledOnce();
+    const edit = await actions.invoke({ id: "calendar.update", arguments: { eventId: event.id, eventTitle: event.title, revision: event.revision, time: "16:00" } });
+    expect(edit.status).toBe("confirmation-required");
+    if (edit.status !== "confirmation-required") throw new Error("Missing confirmation.");
+    expect(edit.pending.summary).toContain("Bingo");
+    expect(edit.pending.summary).toContain("16:00");
+    actions.cancel(edit.pending.id);
+    expect(calendar.updateEvent).not.toHaveBeenCalled();
+    await expect(actions.invoke({ id: "calendar.create", arguments: { title: "Test", date: "2026-02-30", time: "10:00" } }))
+      .rejects.toThrow("geldige datum");
+  });
+
+  it("pages calendar data and reports stale edits after confirmation", async () => {
+    const revision = "a".repeat(64);
+    const events = Array.from({ length: 10 }, (_, i) => ({
+      id: `event-${i}`, title: `Event ${i}`, date: "2026-12-12", time: "15:00",
+      notes: "n".repeat(1800), reminder: false, revision,
+    }));
+    const calendar = {
+      listEvents: vi.fn(async () => events),
+      createEvent: vi.fn(),
+      updateEvent: vi.fn(async () => { throw new Error("Calendar event changed; read it again before editing."); }),
+    };
+    const attention = createAttentionManager({
+      registry: createAttentionTargetRegistry(),
+      presentation: createAvatarPresentationController({ storage: { getItem: () => null, setItem: vi.fn() } }),
+      getAvatarController: () => undefined,
+    });
+    const actions = createDesktopAssistantActionRuntime({ attention, getHost: () => undefined, getCalendar: () => calendar });
+    const first = await actions.invoke({ id: "calendar.read", arguments: {} });
+    expect(JSON.parse(first.message)).toMatchObject({ hasMore: true, nextOffset: 8 });
+    expect(JSON.parse((await actions.invoke({ id: "calendar.read", arguments: { offset: 8 } })).message).events).toHaveLength(2);
+    const detail = JSON.parse((await actions.invoke({ id: "calendar.read", arguments: { eventId: "event-0" } })).message);
+    expect(detail.event.notes).toHaveLength(1000);
+    expect(detail.notesHasMore).toBe(true);
+    const rest = JSON.parse((await actions.invoke({ id: "calendar.read", arguments: { eventId: "event-0", notesOffset: detail.nextNotesOffset } })).message);
+    expect(rest.event.notes).toHaveLength(800);
+    expect(rest.notesHasMore).toBe(false);
+    const pending = await actions.invoke({ id: "calendar.update", arguments: { eventId: "event-0", eventTitle: "Event 0", revision, time: "16:00" } });
+    if (pending.status !== "confirmation-required") throw new Error("Missing confirmation.");
+    await expect(actions.confirm(pending.pending.id)).rejects.toThrow("Calendar event changed");
+  });
 
   it("exposes registered first-party actions only while their app is focused", async () => {
     let focused: string | undefined;

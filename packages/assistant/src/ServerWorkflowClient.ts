@@ -43,6 +43,9 @@ export interface CompanionWorkflowClient {
 export interface ServerWorkflowClientOptions {
   readonly baseUrl?: string;
   readonly fetch?: FetchLike;
+  readonly trace?: {
+    readonly capture: () => ((record: Readonly<Record<string, unknown>>) => void) | undefined;
+  };
 }
 
 const MAX_TEXT = 12_000;
@@ -119,14 +122,17 @@ async function serverError(response: Response): Promise<Error> {
 export class ServerWorkflowClient implements CompanionWorkflowClient {
   private readonly endpoint: string;
   private readonly fetcher: FetchLike;
+  private readonly trace: ServerWorkflowClientOptions["trace"];
 
   constructor(options: ServerWorkflowClientOptions = {}) {
     this.endpoint = `${(options.baseUrl ?? "/api").replace(/\/+$/, "")}/assistant/workflows`;
     this.fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
+    this.trace = options.trace;
   }
 
   async *start(request: CompanionWorkflowStartRequest): AsyncIterable<CompanionWorkflowEvent> {
     request.signal.throwIfAborted();
+    const trace = this.trace?.capture();
     const response = await this.fetcher(this.endpoint, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -135,6 +141,7 @@ export class ServerWorkflowClient implements CompanionWorkflowClient {
         workflowId: request.workflowId,
         inputId: request.inputId,
         messages: request.messages,
+        ...(trace ? { captureTrace: true } : {}),
         ...(request.availableActions ? { availableActions: request.availableActions } : {}),
         ...(request.appContext ? { appContext: request.appContext } : {}),
       }),
@@ -161,9 +168,19 @@ export class ServerWorkflowClient implements CompanionWorkflowClient {
         if (result.done) buffer += "\n\n";
         let delimiter = buffer.search(/\r?\n\r?\n/);
         while (delimiter >= 0) {
-          const data = frameData(buffer.slice(0, delimiter));
+          const frame = buffer.slice(0, delimiter);
+          const data = frameData(frame);
           buffer = buffer.slice(delimiter + (buffer[delimiter] === "\r" ? 4 : 2));
           if (data) {
+            if (/^event:\s*trace\s*$/m.test(frame)) {
+              const record: unknown = JSON.parse(data);
+              if (!isRecord(record) || typeof record.event !== "string") {
+                throw new Error("Assistant server returned an invalid diagnostic record.");
+              }
+              trace?.(record);
+              delimiter = buffer.search(/\r?\n\r?\n/);
+              continue;
+            }
             const event = decodeEvent(data, request.workflowId, sequence++);
             yield event;
             if (event.type === "answer" || event.type === "failed" || event.type === "cancelled") return;

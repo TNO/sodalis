@@ -299,6 +299,41 @@
                 render();
             } };
             w.addEvent = async (event) => { events.push({ id: OS.uid(), ...event }); await save(); };
+            const calendarView = e => ({ id: e.id, title: e.title, date: e.date, time: e.time, notes: e.notes || '', reminder: !!e.reminder });
+            const calendarRevision = async e => {
+                const bytes = new TextEncoder().encode(JSON.stringify(calendarView(e)));
+                const hash = await crypto.subtle.digest('SHA-256', bytes);
+                return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+            };
+            const saveFromAdapter = async () => {
+                try { await save(); }
+                catch (error) {
+                    render();
+                    throw new Error('Calendar storage failed; the outcome is uncertain. Check the calendar before trying again.', { cause: error });
+                }
+            };
+            w.listCalendarEvents = async () => Promise.all(events.map(async e => ({ ...calendarView(e), revision: await calendarRevision(e) })));
+            w.createCalendarEvent = async value => {
+                const event = { id: OS.uid(), ...value };
+                const revision = await calendarRevision(event);
+                events.push(event);
+                await saveFromAdapter();
+                return { ...calendarView(event), revision };
+            };
+            w.updateCalendarEvent = async (id, revision, changes) => {
+                const current = events.find(e => e.id === id);
+                if (!current) throw Error('Calendar event not found.');
+                const snapshot = JSON.stringify(calendarView(current));
+                if (await calendarRevision(current) !== revision || JSON.stringify(calendarView(events.find(e => e.id === id) || {})) !== snapshot)
+                    throw Error('Calendar event changed; read it again before editing.');
+                const updated = { ...current, ...changes };
+                const nextRevision = await calendarRevision(updated);
+                if (JSON.stringify(calendarView(events.find(e => e.id === id) || {})) !== snapshot)
+                    throw Error('Calendar event changed; read it again before editing.');
+                events = events.map(e => e.id === id ? updated : e);
+                await saveFromAdapter();
+                return { ...calendarView(updated), revision: nextRevision };
+            };
             render();
         }
     });
