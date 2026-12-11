@@ -438,13 +438,15 @@ export function createSpeechApp(
     requestSignal.addEventListener("abort", onRequestAbort, { once: true });
     if (requestSignal.aborted) onRequestAbort();
     try {
+      const audio = collectAudio(session);
       const result = await transcribeBuffered({
-        audio: collectAudio(session),
+        audio,
         mimeType: session.mimeType,
         language: session.language,
         signal: abortController.signal,
       });
       abortController.signal.throwIfAborted();
+      context.header("x-sodalis-audio-bytes", String(audio.byteLength));
       return context.json({ text: result.text });
     } catch (error) {
       const message =

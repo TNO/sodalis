@@ -75,16 +75,14 @@ async function streamClip(origin: string, id: string, path: string) {
   })) as { partialIntervalMs?: number };
   const pollMs = created.partialIntervalMs ?? 1500;
   const startedAt = performance.now();
-  const captions: { atMs: number; audioBytes: number; text: string }[] = [];
+  const captions: { atMs: number; audioBytes?: number; text: string }[] = [];
   let streaming = true;
-  let uploadedBytes = 0;
   let partialController: AbortController | undefined;
   try {
     const poller = (async () => {
       while (streaming) {
         await sleep(pollMs);
         if (!streaming) break;
-        const audioBytes = uploadedBytes;
         const controller = new AbortController();
         partialController = controller;
         let response: Response;
@@ -98,6 +96,11 @@ async function streamClip(origin: string, id: string, path: string) {
         }
         if (response.status === 409 || response.status === 400) continue;
         const caption = text(await checked(response));
+        const coverage = response.headers.get("x-sodalis-audio-bytes");
+        const audioBytes = coverage !== null && /^\d+$/.test(coverage) ? Number(coverage) : undefined;
+        if (audioBytes !== undefined && (!Number.isSafeInteger(audioBytes) || audioBytes > webm.byteLength)) {
+          throw new Error("STT returned invalid snapshot coverage.");
+        }
         if (streaming && caption) captions.push({ atMs: performance.now() - startedAt, audioBytes, text: caption });
       }
     })();
@@ -110,7 +113,6 @@ async function streamClip(origin: string, id: string, path: string) {
         headers: { "content-type": "audio/webm" },
         body: new Blob([Uint8Array.from(chunk)], { type: "audio/webm" }),
       }));
-      uploadedBytes += chunk.byteLength;
     }
     await sleep(startedAt + durationMs - performance.now());
     streaming = false;
@@ -120,6 +122,7 @@ async function streamClip(origin: string, id: string, path: string) {
     const pollError = await pollResult;
     if (pollError) throw pollError;
     const captionLagsMs = captions.flatMap((caption) => {
+      if (caption.audioBytes === undefined) return [];
       const decoded = spawnSync("ffmpeg", [
         "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1",
       ], { input: webm.subarray(0, caption.audioBytes), maxBuffer: 64 * 1024 * 1024 });

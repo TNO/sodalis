@@ -254,6 +254,7 @@ describe("speech recognition API", () => {
       "/api/speech/stt/sessions/turn-1/partial", { method: "POST" },
     );
     expect(partial.status).toBe(200);
+    expect(partial.headers.get("x-sodalis-audio-bytes")).toBe("2");
     await expect(partial.json()).resolves.toEqual({ text: "Hoe oud" });
     await app.request("/api/speech/stt/sessions/turn-1/audio", {
       method: "POST",
@@ -295,6 +296,25 @@ describe("speech recognition API", () => {
     await expect(final.json()).resolves.toEqual({ text: "De volledige zin." });
     releasePartial({ text: "Verouderd" });
     await partial;
+  });
+
+  it("reports the snapshot size even when more audio arrives during recognition", async () => {
+    let release!: (result: { text: string }) => void;
+    const engine = createEngine(vi.fn(() => new Promise<{ text: string }>((resolve) => { release = resolve; })));
+    const app = createSpeechApp(engine);
+    await createSession(app);
+    await app.request("/api/speech/stt/sessions/turn-1/audio", {
+      method: "POST", headers: { "content-type": "audio/webm" }, body: new Uint8Array([1, 2]),
+    });
+    const partial = app.request("/api/speech/stt/sessions/turn-1/partial", { method: "POST" });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    await app.request("/api/speech/stt/sessions/turn-1/audio", {
+      method: "POST", headers: { "content-type": "audio/webm" }, body: new Uint8Array([3, 4, 5]),
+    });
+    release({ text: "Tussenstand" });
+    const response = await partial;
+    expect(response.headers.get("x-sodalis-audio-bytes")).toBe("2");
+    await app.request("/api/speech/stt/sessions/turn-1", { method: "DELETE" });
   });
 
   it("can still cancel final recognition after a superseded partial settles", async () => {

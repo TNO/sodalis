@@ -335,15 +335,16 @@ image `f4fb3b6dddff`, sherpa-onnx 1.13.8, ran in a Podman 6.2.1 VM
 allocated 8 GiB alongside the existing local stack.
 
 The local API replay used `scripts/stt-live-captions.ts`, with 200 ms WebM
-byte-proportional chunks and 1.5 s polling. Caption lag is the response time
-minus the duration FFmpeg could decode from the submitted WebM prefix: it is
-an estimate, not word alignment or microphone-to-screen latency. Values are
-milliseconds; p90 uses the nearest-rank method.
+byte-proportional chunks and 1.5 s polling. The API reports the exact encoded
+snapshot length; caption lag is the response time minus the duration FFmpeg
+could decode from that prefix. It is an estimate, not word alignment or
+microphone-to-screen latency. Values are milliseconds; p90 uses the
+nearest-rank method.
 
 | Replay | First caption | Median lag | p90 lag | Final latency | Rewrites / updates |
 |---|---:|---:|---:|---:|---:|
-| Clean | 1,926 | 506 | 748 | 967 | 4 / 10 |
-| Pink noise | 1,635 | 466 | 676 | 903 | 3 / 10 |
+| Clean | 1,729 | 427 | 712 | 910 | 3 / 10 |
+| Pink noise | 1,639 | 483 | 705 | 916 | 3 / 10 |
 
 These are individual runs, not a noise-robustness comparison. The script's
 simple word splitting counts `eruitziet` and `eruit ziet` differently, so
