@@ -43,6 +43,10 @@ model; a reading may be unavailable or an answer incorrect. The replay starts
 before its first observation, so ask the administrator to advance it if no
 data has appeared.
 
+The administrator can set `COMPANION_USER_NAME` in `.env` to the name Sodalis
+should use to address the person speaking. This does not rename simulated
+residents or associate their data with that person.
+
 The replay is read-only. Conversation does not move its clock, change its
 dataset, or operate real devices. The separate Home Assistant simulator is a
 development facility, not evidence that the replay controls a home.

@@ -26,6 +26,11 @@ const flagOff = {
 };
 
 describe("development stack selection", () => {
+  it("passes the configured preferred name through to the AI service", () => {
+    const selected = resolveStack({ ...base, COMPANION_HARNESS: "pi", COMPANION_USER_NAME: "Alex" });
+    expect(selected.environment.COMPANION_USER_NAME).toBe("Alex");
+  });
+
   it("loads stack configuration without initializing SQLite", () => {
     const result = spawnSync(process.execPath, [
       "--import", "tsx", "--input-type=module", "-e", "await import('./scripts/stack-config.ts')",

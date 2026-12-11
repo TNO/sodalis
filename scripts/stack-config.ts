@@ -162,6 +162,7 @@ export function resolveStack(settings: Settings): StackSelection {
   validateCompanionAuditSettings(settings);
   environment.NODE_ENV = settings.NODE_ENV?.trim() || "development";
   environment.COMPANION_AUDIT = settings.COMPANION_AUDIT?.trim() || "false";
+  environment.COMPANION_USER_NAME = settings.COMPANION_USER_NAME?.trim() || "";
   // While the flag is on, the Home Simulator replaces the graph and readings;
   // their settings stay accepted but are neither validated nor forwarded.
   const homeSimulator = settings.HOME_PROVIDER === "simulator"

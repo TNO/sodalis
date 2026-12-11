@@ -36,6 +36,11 @@ class FakeWorkflow {
     this.push({ type: "session", workflowId: this.request.workflowId, sequence: ++this.sequence, sessionId: "side-1", state: "running" });
   }
 
+  close() {
+    this.ended = true;
+    this.wake?.();
+  }
+
   action(id: string, arguments_: Record<string, unknown>, sessionId = this.request.sessionId) {
     this.push({ type: "action", workflowId: this.request.workflowId, sequence: ++this.sequence,
       sessionId, requestId: `request-${this.sequence}`, invocation: { id, arguments: arguments_ } });
@@ -58,6 +63,7 @@ class FakeWorkflow {
         yield event;
         if (event.type === "answer" || event.type === "failed" || event.type === "cancelled") return;
       }
+      if (this.ended) return;
       if (this.request.signal.aborted) throw this.request.signal.reason;
       await new Promise<void>((resolve) => {
         this.wake = resolve;
@@ -108,6 +114,27 @@ function contents(messages: readonly ConversationMessage[]) {
 }
 
 describe("workflow conversation", () => {
+  it("reports an isolated session while it runs and clears it when it finishes", async () => {
+    const { conversation, workflows } = setup();
+    await conversation.submitUserMessage("Help met de post.");
+    expect(conversation.state.sideSessionActive).toBeFalsy();
+    workflows[0]!.sideStarted();
+    await vi.waitFor(() => expect(conversation.state.sideSessionActive).toBe(true));
+    workflows[0]!.sideResult("De gordijnen zijn gesloten.");
+    await vi.waitFor(() => expect(conversation.state.sideSessionActive).toBe(false));
+    conversation.cancelTurn(true);
+  });
+
+  it("clears the isolated-session indicator if the workflow stream ends unexpectedly", async () => {
+    const { conversation, workflows } = setup();
+    await conversation.submitUserMessage("Help met de post.");
+    workflows[0]!.sideStarted();
+    await vi.waitFor(() => expect(conversation.state.sideSessionActive).toBe(true));
+    workflows[0]!.close();
+    await vi.waitFor(() => expect(conversation.state.state).toBe("error"));
+    expect(conversation.state.sideSessionActive).toBe(false);
+  });
+
   it("uses the trusted runtime and never executes a consequential action before exact GUI confirmation", async () => {
     const execute = vi.fn(async () => "Sent the mock message.");
     const runtime = createAssistantActionRuntime([{

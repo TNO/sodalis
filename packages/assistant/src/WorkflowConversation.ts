@@ -170,7 +170,7 @@ export class WorkflowConversationOrchestrator {
       active.terminal = true;
       void this.client.cancel(active.id).catch((error: unknown) => console.error("Cancelling the workflow failed:", error));
       active.stream.abort(new DOMException("Workflow cancelled.", "AbortError"));
-      this.update({ state: "interrupted", error: undefined,
+      this.update({ state: "interrupted", sideSessionActive: false, error: undefined,
         ...(actionMayHaveExecuted ? { assistantText: "The action may already have taken effect. Check before retrying." } : {}) });
     }
   }
@@ -301,7 +301,7 @@ export class WorkflowConversationOrchestrator {
       cancelled: false,
     };
     this.active = active;
-    this.update({ turnId: workflowId, state: "thinking", error: undefined });
+    this.update({ turnId: workflowId, state: "thinking", sideSessionActive: false, error: undefined });
     void this.consume(active, [...this.history], inputId).finally(() => {
       active.terminal = true;
       markDone();
@@ -333,10 +333,14 @@ export class WorkflowConversationOrchestrator {
           continue;
         }
         if (event.type === "session") {
-          if (event.state === "running") active.sideSessionId = event.sessionId === this.sessionId ? undefined : event.sessionId;
+          if (event.state === "running") {
+            active.sideSessionId = event.sessionId === this.sessionId ? undefined : event.sessionId;
+            this.update({ sideSessionActive: Boolean(active.sideSessionId) });
+          }
           continue;
         }
         if (event.type === "side_result") {
+          this.update({ sideSessionActive: false });
           this.appendHistory({ role: "assistant", content: event.text });
           this.sideContinuation = { active, sessionId: event.sessionId, text: event.text, spoken: false };
           void this.continueAfterSide();
@@ -344,6 +348,7 @@ export class WorkflowConversationOrchestrator {
         }
         this.invalidateAction();
         active.terminal = true;
+        this.update({ sideSessionActive: false });
         if (event.type === "cancelled") {
           this.update({ state: "interrupted" });
         } else if (event.type === "answer") {
@@ -364,7 +369,7 @@ export class WorkflowConversationOrchestrator {
       if (active.cancelled || active.stream.signal.aborted || this.active !== active) return;
       this.invalidateAction();
       active.terminal = true;
-      this.update({ state: "error", error: message(error) });
+      this.update({ state: "error", sideSessionActive: false, error: message(error) });
     }
   }
 

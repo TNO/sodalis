@@ -171,6 +171,7 @@ export const DesktopAvatarOverlay =
     let speechOutputError: string | undefined;
     let conversationError: string | undefined;
     let conversationState: ConversationState = "idle";
+    let sideSessionActive = false;
     let conversationInterruptible = true;
     let pendingConfirmation: PendingActionConfirmation | undefined;
     let userTranscript: string | undefined;
@@ -253,6 +254,7 @@ export const DesktopAvatarOverlay =
 
     const updateConversationView = (snapshot: ConversationSnapshot) => {
       conversationState = snapshot.state;
+      sideSessionActive = snapshot.sideSessionActive ?? false;
       conversationInterruptible = snapshot.interruptible;
       pendingConfirmation = snapshot.pendingConfirmation;
       conversationError = snapshot.error;
@@ -1058,6 +1060,7 @@ export const DesktopAvatarOverlay =
                   conversationError,
                   assistantReady: conversation !== undefined,
                   conversationState,
+                  sideSessionActive,
                   pendingConfirmation,
                   userTranscript,
                   assistantText,

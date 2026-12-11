@@ -36,6 +36,13 @@ export async function createCompanionHarnessFromEnv(
   const emailProvider = validateEmailSettings(settings);
   const auditEnabled = validateCompanionAuditSettings(settings);
   if (validateCompanionSettings(settings) === "off") return undefined;
+  const userName = settings.COMPANION_USER_NAME?.trim();
+  if (userName && !/^[\p{L}\p{M}][\p{L}\p{M}\p{N} .'’\-]{0,79}$/u.test(userName)) {
+    throw new Error("COMPANION_USER_NAME must be a name of at most 80 characters without line breaks.");
+  }
+  const addressee = userName
+    ? [`The person speaking with Sodalis prefers to be addressed as ${JSON.stringify(userName)}. Do not equate this person with any simulated resident without explicit evidence.`]
+    : [];
   const bridgeUrl = settings.HOME_SIMULATOR_BRIDGE_URL?.trim();
   const bridge = bridgeUrl ? new HomeSimulatorBridge(bridgeUrl) : undefined;
   const timeZone = settings.HOUSEHOLD_TIME_ZONE?.trim() || "Europe/Amsterdam";
@@ -86,9 +93,9 @@ export async function createCompanionHarnessFromEnv(
       });
       const notificationTools = new Set(["query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda"]);
       const tools = notificationOnly ? availableTools.filter(({ name }) => notificationTools.has(name)) : availableTools;
-      const authority = notificationOnly
+      const authority = [...addressee, ...(notificationOnly
         ? ["Notification-only authority: inform or suggest only. No device actions, app actions, confirmations, side sessions or automatic microphone/listening. Tool availability is host-restricted."]
-        : [];
+        : [])];
       // Bytes conservatively bound tokens, including tool/history/prompt overhead.
       const contextBudget = model.model.contextWindow - model.model.maxTokens -
         Buffer.byteLength(JSON.stringify({ history, question, desktop: desktopActions ? { actions: desktopActions.availableActions, context: desktopActions.appContext } : undefined,
