@@ -161,6 +161,45 @@ describe("DesktopAvatarOverlay", () => {
     expect(turn).not.toHaveBeenCalled();
   });
 
+  it("recovers automatically when the assistant becomes available after a configuration error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(readAssistantMode)
+      .mockRejectedValueOnce(new Error("Assistant configuration returned HTTP 502."))
+      .mockResolvedValueOnce("workflow");
+    const onSpeechInput = vi.fn();
+    const host = document.createElement("div");
+    mountedHost = host;
+    document.body.append(host);
+    m.mount(host, { view: () => m(DesktopAvatarOverlay, { onSpeechInput }) });
+    await vi.waitFor(() => expect(host.querySelector('[aria-label="Start a conversation with Sodalis"]')).not.toBeNull());
+    host.querySelector<HTMLButtonElement>('[aria-label="Start a conversation with Sodalis"]')!.click();
+    await vi.waitFor(() => expect(host.textContent).toContain("Retrying automatically."));
+    expect(host.querySelector<HTMLInputElement>("#avatar-conversation-input")?.disabled).toBe(true);
+
+    await vi.waitFor(() => expect(readAssistantMode).toHaveBeenCalledTimes(2), { timeout: 7_000 });
+    await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>("#avatar-conversation-input")?.disabled).toBe(false));
+    expect(onSpeechInput.mock.calls.at(-1)?.[0]).toBeDefined();
+    expect(host.textContent).not.toContain("Unable to configure the assistant");
+  }, 8_000);
+
+  it("does not retry configuration after the overlay is removed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    const clear = vi.spyOn(globalThis, "clearTimeout");
+    vi.mocked(readAssistantMode).mockRejectedValue(new Error("offline"));
+    const host = document.createElement("div");
+    mountedHost = host;
+    document.body.append(host);
+    m.mount(host, { view: () => m(DesktopAvatarOverlay) });
+    await vi.waitFor(() => expect(timer.mock.calls.some(([, delay]) => delay === 5_000)).toBe(true));
+    const retryIndex = timer.mock.calls.findIndex(([, delay]) => delay === 5_000);
+    const retryTimer = timer.mock.results[retryIndex]?.value;
+    m.mount(host, null);
+    mountedHost = undefined;
+    expect(clear).toHaveBeenCalledWith(retryTimer);
+    expect(readAssistantMode).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps conversation input disabled until runtime discovery succeeds", async () => {
     let resolve!: (mode: "turn") => void;
     vi.mocked(readAssistantMode).mockImplementation(() => new Promise((done) => { resolve = done; }));

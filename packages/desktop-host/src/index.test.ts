@@ -16,6 +16,20 @@ describe("Aster desktop host", () => {
     return createAsterDesktopHost(iframe);
   }
 
+  it("places Aster notifications above the companion without exposing their content", async () => {
+    const host = connect({
+      booted: true, ready: Promise.resolve(), apps: new Map(), openApp: vi.fn(),
+    });
+    await host.listApplications();
+    const styles = iframe!.contentDocument!.querySelectorAll("#sodalis-notification-placement");
+    expect(styles).toHaveLength(1);
+    expect(styles[0]?.textContent).toContain("top: 16px");
+    expect(styles[0]?.textContent).toContain("bottom: auto");
+    expect(styles[0]?.textContent).toContain("left: 16px");
+    createAsterDesktopHost(iframe!);
+    expect(iframe!.contentDocument!.querySelectorAll("#sodalis-notification-placement")).toHaveLength(1);
+  });
+
   it("lists only visible built-in applications", async () => {
     const host = connect({
       booted: true,

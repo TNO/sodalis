@@ -21,10 +21,11 @@ when the browser asks, and speak. The interface shows the listening state,
 transcript, and response. Microphone permission is requested on activation,
 not just because the desktop was opened.
 
-In the Assistant sidebar, **Speech and subtitles** offers speech pacing and
-subtitle options. If subtitles are hidden, **Read response** still exposes
-the text; errors and confirmations remain visible. The **Avatar** picker
-offers **Three dots** as an alternative to a 3D avatar.
+Open `http://127.0.0.1:4176/setup` to find the Assistant sidebar.
+**Speech and subtitles** offers speech pacing and subtitle options. If
+subtitles are hidden, **Read response** still exposes the text; errors and
+confirmations remain visible. The **Avatar** picker offers **Three dots** as
+an alternative to a 3D avatar. Choose **Back to desktop** when finished.
 
 ## Ask about the simulated home
 
@@ -43,6 +44,8 @@ development facility, not evidence that the replay controls a home.
 
 Check that the stack is running and that the browser has microphone permission
 if using speech. Try typing to separate microphone issues from conversation
-issues. If the reply is visible but silent, try **Read aloud**. Ask the
+issues. If assistant configuration discovery fails, the desktop displays the
+error and retries automatically while it remains open. If the reply is visible but
+silent, try **Read aloud**. Ask the
 administrator to consult the
 [troubleshooting reference](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#troubleshooting).

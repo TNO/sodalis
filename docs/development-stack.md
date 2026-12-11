@@ -503,8 +503,8 @@ Keep `PIPER_HTTP_URL` blank.
   missing or failing service never falls back to Piper.
 - **Browser:** receives none of these settings.
 
-**Desktop speech pacing:** the Assistant sidebar's **Speech and subtitles**
-controls send validated `rate` (0.75–1.25) and `sentencePauseMs` (integer,
+**Desktop speech pacing:** the Assistant sidebar at `/setup` has **Speech and
+subtitles** controls that send validated `rate` (0.75–1.25) and `sentencePauseMs` (integer,
 0–1000) fields on TTS requests. Standard Azure neural voices, including
 `nl-NL-ColetteNeural`, use escaped SSML `<prosody rate="…%">` for speed.
 Model-suffixed voices conservatively use the browser playback fallback,
@@ -1081,7 +1081,9 @@ gateway's `/healthz` checks gateway liveness only, not provider readiness.
 
 After Home Assistant onboarding and `HOME_ADMIN_UI=0`, open the desktop at
 `http://127.0.0.1:4176/` (not `/aster/index.html`). Wait until the avatar is
-ready, then click it or focus **Start a conversation with Sodalis** to open
+ready; avatar and speech settings are at `http://127.0.0.1:4176/setup`.
+If assistant configuration discovery fails, its error remains visible while
+discovery retries automatically. Click the avatar or focus **Start a conversation with Sodalis** to open
 the **Talk with Sodalis** card. Type and send a short message first: the
 card should show a generated reply and Piper should speak it. This checks
 AI -> TTS without requiring microphone access. For STT -> AI -> TTS,

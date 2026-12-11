@@ -32,7 +32,8 @@ const AvatarLab = createAvatarLab();
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-const DesktopShell = () => {
+export const DesktopShell = () => {
+  const setup = window.location.pathname.replace(/\/+$/, "") === "/setup";
   const state: {
     host?: DesktopHost;
     applications: DesktopApplication[];
@@ -138,7 +139,7 @@ const DesktopShell = () => {
   return {
     view: () =>
       m(
-        ".sodalis-shell",
+        setup ? ".sodalis-shell" : ".sodalis-shell.sodalis-shell--desktop",
         {
           oncreate(vnode) {
             attention.attach(vnode.dom as HTMLElement);
@@ -149,7 +150,7 @@ const DesktopShell = () => {
           },
         },
         [
-          m("header.sodalis-header", [
+          setup ? m("header.sodalis-header", [
             m("div.brand", [
               m("span.brand-mark[aria-hidden=true]", "S"),
               m("div", [
@@ -157,12 +158,15 @@ const DesktopShell = () => {
                 m("p", "Your personal desktop"),
               ]),
             ]),
-            m(Button, {
-              label: "Open desktop settings",
-              disabled: !state.host,
-              onclick: () => void openSettings(),
-            }),
-          ]),
+            m(".setup-actions", [
+              m("a.setup-return", { href: "/" }, "Back to desktop"),
+              m(Button, {
+                label: "Open desktop settings",
+                disabled: !state.host,
+                onclick: () => void openSettings(),
+              }),
+            ]),
+          ]) : null,
           m("main.desktop-layout", [
             m(
               "section.desktop-pane[aria-label='Desktop workspace']",
@@ -180,7 +184,7 @@ const DesktopShell = () => {
                     ),
                     m("iframe", {
                       title: "Aster desktop",
-                      src: "./aster/index.html",
+                      src: "/aster/index.html",
                       onload: (event: Event) => {
                         const frame = event.currentTarget;
                         if (frame instanceof HTMLIFrameElement)
@@ -225,9 +229,12 @@ const DesktopShell = () => {
                     await state.host.openApplication(appId);
                   },
                 }),
+                !setup && (state.error || state.presentationError)
+                  ? m("p.desktop-error[role=alert]", state.error || state.presentationError)
+                  : null,
               ],
             ),
-            m("aside.assistant-panel[aria-labelledby='assistant-title']", [
+            setup ? m("aside.assistant-panel[aria-labelledby='assistant-title']", [
               m("div.assistant-heading", [
                 m("h2#assistant-title", "Assistant"),
               ]),
@@ -260,7 +267,7 @@ const DesktopShell = () => {
                 "p.assistant-note",
                 "Ask a question by voice or text in the companion card; responses use the configured assistant service.",
               ),
-            ]),
+            ]) : null,
           ]),
         ],
       ),

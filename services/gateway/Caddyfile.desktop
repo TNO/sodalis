@@ -26,6 +26,16 @@
 	handle /healthz {
 		respond "ok" 200
 	}
+	handle /setup/ {
+		redir * /setup 308
+	}
+	handle /setup {
+		root * /srv
+		rewrite * /index.html
+		file_server {
+			disable_canonical_uris
+		}
+	}
 	handle {
 		root * /srv
 		file_server
