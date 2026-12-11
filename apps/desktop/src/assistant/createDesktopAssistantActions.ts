@@ -49,24 +49,30 @@ function stringArgument(
 }
 
 function calendarChanges(args: Readonly<Record<string, unknown>>): Partial<CalendarEventInput> {
-  const changes: { title?: string; date?: string; time?: string; notes?: string; reminder?: boolean } = {};
+  const changes: { title?: string; date?: string; time?: string; endDate?: string; endTime?: string;
+    location?: string; participants?: string; notes?: string; reminder?: boolean } = {};
   if ("title" in args) {
     const title = stringArgument(args, "title").trim();
     if (!title) throw new Error("Een afspraak moet een titel hebben.");
     changes.title = title;
   }
-  if ("date" in args) {
-    const date = stringArgument(args, "date");
+  for (const key of ["date", "endDate"] as const) {
+    if (!(key in args)) continue;
+    const date = stringArgument(args, key);
     const parsed = new Date(`${date}T00:00:00Z`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
       throw new Error("Kies een geldige datum (JJJJ-MM-DD).");
     }
-    changes.date = date;
+    changes[key] = date;
   }
-  if ("time" in args) {
-    const time = stringArgument(args, "time");
+  for (const key of ["time", "endTime"] as const) {
+    if (!(key in args)) continue;
+    const time = stringArgument(args, key);
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error("Kies een geldige tijd (UU:MM).");
-    changes.time = time;
+    changes[key] = time;
+  }
+  for (const key of ["location", "participants"] as const) {
+    if (key in args) changes[key] = stringArgument(args, key);
   }
   if ("notes" in args) changes.notes = stringArgument(args, "notes");
   if ("reminder" in args) {
@@ -76,10 +82,33 @@ function calendarChanges(args: Readonly<Record<string, unknown>>): Partial<Calen
   return changes;
 }
 
+function validateCalendarInterval(event: Pick<CalendarEventInput, "date" | "time" | "endDate" | "endTime">): void {
+  if (Boolean(event.endDate) !== Boolean(event.endTime)) throw new Error("Geef zowel de einddatum als eindtijd op.");
+  if (event.endDate && event.endTime && `${event.endDate}T${event.endTime}` <= `${event.date}T${event.time}`) {
+    throw new Error("De eindtijd moet na het begin liggen.");
+  }
+}
+
+function calendarCreateInput(args: Readonly<Record<string, unknown>>): CalendarEventInput {
+  const changes = calendarChanges(args);
+  if (!changes.title || !changes.date || !changes.time) throw new Error("Titel, datum en tijd zijn verplicht.");
+  const event: CalendarEventInput = {
+    ...changes, title: changes.title, date: changes.date, time: changes.time,
+    ...(changes.endTime && !changes.endDate ? { endDate: changes.date } : {}),
+    notes: changes.notes ?? "", reminder: changes.reminder ?? false,
+  };
+  validateCalendarInterval(event);
+  return event;
+}
+
 const calendarFields = {
   title: stringProperty("Event title.", 150),
   date: stringProperty("Local calendar date in YYYY-MM-DD format.", 10),
   time: stringProperty("Local time in HH:MM format.", 5),
+  endDate: stringProperty("Local end date in YYYY-MM-DD format; defaults to the start date when creating an event.", 10),
+  endTime: stringProperty("Local end time in HH:MM format.", 5),
+  location: stringProperty("Location or online meeting details, as supplied by the user.", 500),
+  participants: stringProperty("Participant names, as supplied by the user. No invitations are sent.", 500),
   notes: stringProperty("Event notes.", 2000),
   reminder: { type: "boolean" as const, description: "Whether the local reminder is enabled." },
 };
@@ -274,7 +303,7 @@ export function createDesktopAssistantActionRuntime(
             date: calendarFields.date,
             eventId: stringProperty("Exact event ID.", 128),
             offset: { type: "number", description: "Event-page offset (8 events per page)." },
-            notesOffset: { type: "number", description: "Notes offset for an exact event ID (1000 characters per page)." },
+            notesOffset: { type: "number", description: "Notes offset for an exact event ID (600 characters per page)." },
           }),
           execute: async (args) => {
             const date = "date" in args ? calendarChanges({ date: args.date }).date : undefined;
@@ -289,12 +318,12 @@ export function createDesktopAssistantActionRuntime(
             if (id) {
               const event = events.find((item) => item.id === id);
               if (!event) throw new Error("Afspraak niet gevonden.");
-              const notes = event.notes.slice(notesOffset, notesOffset + 1000);
+              const notes = event.notes.slice(notesOffset, notesOffset + 600);
               return JSON.stringify({ event: { ...event, notes }, notesOffset,
                 notesHasMore: notesOffset + notes.length < event.notes.length,
                 nextNotesOffset: notesOffset + notes.length });
             }
-            const page = events.slice(offset, offset + 8).map(({ notes: _notes, ...event }) => event);
+            const page = events.slice(offset, offset + 8).map(({ notes: _notes, location: _location, participants: _participants, ...event }) => event);
             return JSON.stringify({ events: page, hasMore: offset + page.length < events.length, nextOffset: offset + page.length });
           },
         },
@@ -305,17 +334,9 @@ export function createDesktopAssistantActionRuntime(
           requiresConfirmation: true,
           inputSchema: objectSchema(calendarFields, ["title", "date", "time"]),
           confirmationPhrase: "confirm calendar",
-          confirmationSummary: (args) => {
-            const changes = calendarChanges(args);
-            return `Afspraak toevoegen: ${JSON.stringify({ ...changes, notes: changes.notes ?? "", reminder: changes.reminder ?? false })}`;
-          },
+          confirmationSummary: (args) => `Afspraak toevoegen: ${JSON.stringify(calendarCreateInput(args))}`,
           execute: async (args) => {
-            const changes = calendarChanges(args);
-            if (!changes.title || !changes.date || !changes.time) throw new Error("Titel, datum en tijd zijn verplicht.");
-            const { notes: _notes, ...event } = await calendar.createEvent({
-              title: changes.title, date: changes.date, time: changes.time,
-              notes: changes.notes ?? "", reminder: changes.reminder ?? false,
-            });
+            const { notes: _notes, ...event } = await calendar.createEvent(calendarCreateInput(args));
             return JSON.stringify(event);
           },
         },
@@ -343,6 +364,7 @@ export function createDesktopAssistantActionRuntime(
             if (!event || event.title !== stringArgument(args, "eventTitle")) {
               throw new Error("De afspraak is gewijzigd of niet gevonden. Lees de agenda opnieuw.");
             }
+            validateCalendarInterval({ ...event, ...changes });
             const { notes: _notes, ...updated } = await calendar.updateEvent(
               stringArgument(args, "eventId"), stringArgument(args, "revision"), changes,
             );

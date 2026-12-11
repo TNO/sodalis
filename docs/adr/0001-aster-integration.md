@@ -42,6 +42,8 @@ patch so clients do not continue running the older failure handler.
   save path, return only calendar fields, and reject stale edit revisions.
   Sodalis calls them only through `packages/desktop-host`; this does not
   expose Aster DOM or storage to the assistant.
+  The local Calendar form and agenda also retain and display optional end
+  date/time, location and participants; editing preserves existing event data.
 - `sw.js` cache revisions are bumped when these vendored assets change.
 
 ## Consequences

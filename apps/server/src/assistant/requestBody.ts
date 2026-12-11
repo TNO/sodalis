@@ -3,7 +3,7 @@ import type { AppActionInputProperty, AppActionInputSchema, AppActionRisk, Assis
 /** Request parsing shared by the assistant turn and workflow routes. */
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
-const MAX_MESSAGES = 13;
+const MAX_MESSAGES = 25;
 export const MAX_MESSAGE_LENGTH = 12_000;
 export const ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const MAX_AVAILABLE_ACTIONS = 32;

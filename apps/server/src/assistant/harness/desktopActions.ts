@@ -33,6 +33,10 @@ export function createCalendarTools(desktop: DesktopActionSession) {
     title: Type.String({ minLength: 1, maxLength: 150 }),
     date: Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" }),
     time: Type.String({ pattern: "^\\d{2}:\\d{2}$" }),
+    endDate: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" })),
+    endTime: Type.Optional(Type.String({ pattern: "^\\d{2}:\\d{2}$" })),
+    location: Type.Optional(Type.String({ maxLength: 500 })),
+    participants: Type.Optional(Type.String({ maxLength: 500 })),
     notes: Type.Optional(Type.String({ maxLength: 2000 })),
     reminder: Type.Optional(Type.Boolean()),
   };
@@ -65,6 +69,7 @@ export function createCalendarTools(desktop: DesktopActionSession) {
         eventTitle: Type.String({ minLength: 1, maxLength: 150, description: "Current event title from calendar_read, for the confirmation." }),
         revision: Type.String({ minLength: 64, maxLength: 64 }),
         title: Type.Optional(fields.title), date: Type.Optional(fields.date), time: Type.Optional(fields.time),
+        endDate: fields.endDate, endTime: fields.endTime, location: fields.location, participants: fields.participants,
         notes: fields.notes, reminder: fields.reminder,
       }, { additionalProperties: false }),
       execute: (_id, args, signal) => dispatch("calendar.update", args, signal),

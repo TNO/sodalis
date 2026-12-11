@@ -15,8 +15,40 @@ import { createDesktopAssistantActionRuntime } from "./createDesktopAssistantAct
 describe("desktop assistant actions", () => {
   afterEach(() => document.body.replaceChildren());
 
+  it("confirms and preserves appointment duration, location, participants and notes", async () => {
+    const calendar = {
+      listEvents: vi.fn(async () => []),
+      createEvent: vi.fn(async (value: CalendarEventInput) => ({ id: "1", revision: "a".repeat(64), ...value })),
+      updateEvent: vi.fn(),
+    };
+    const attention = createAttentionManager({
+      registry: createAttentionTargetRegistry(),
+      presentation: createAvatarPresentationController({ storage: { getItem: () => null, setItem: vi.fn() } }),
+      getAvatarController: () => undefined,
+    });
+    const actions = createDesktopAssistantActionRuntime({ attention, getHost: () => undefined, getCalendar: () => calendar });
+    const fields = {
+      title: "Bingo", date: "2026-12-12", time: "15:00", endTime: "16:00",
+      location: "Teams", participants: "Anne", notes: "Neem een pen mee",
+    };
+    const result = await actions.invoke({ id: "calendar.create", arguments: fields });
+    if (result.status !== "confirmation-required") throw new Error("Missing confirmation.");
+    for (const value of ["16:00", "Teams", "Anne", "Neem een pen mee"]) expect(result.pending.summary).toContain(value);
+    expect(calendar.createEvent).not.toHaveBeenCalled();
+    await actions.confirm(result.pending.id);
+    expect(calendar.createEvent).toHaveBeenCalledWith(expect.objectContaining({ ...fields, endDate: fields.date }));
+    await expect(actions.invoke({ id: "calendar.create", arguments: { ...fields, endTime: "14:00" } })).rejects.toThrow();
+    const overnight = await actions.invoke({ id: "calendar.create", arguments: {
+      ...fields, time: "23:00", endDate: "2026-12-13", endTime: "00:30",
+    } });
+    expect(overnight.status).toBe("confirmation-required");
+    if (overnight.status === "confirmation-required") actions.cancel(overnight.pending.id);
+  });
+
   it("reads local appointments and requires confirmation for exact create and edit requests", async () => {
-    const event = { id: "event-1", title: "Bingo", date: "2026-12-12", time: "15:00", notes: "", reminder: false, revision: "a".repeat(64) };
+    const event = { id: "event-1", title: "Bingo", date: "2026-12-12", time: "15:00",
+      endDate: "2026-12-12", endTime: "17:00", location: "Buurthuis", participants: "Anne",
+      notes: "", reminder: false, revision: "a".repeat(64) };
     const calendar = {
       listEvents: vi.fn(async () => [event]),
       createEvent: vi.fn(async (value: CalendarEventInput) => ({ ...event, ...value })),
@@ -43,6 +75,18 @@ describe("desktop assistant actions", () => {
     expect(edit.pending.summary).toContain("16:00");
     actions.cancel(edit.pending.id);
     expect(calendar.updateEvent).not.toHaveBeenCalled();
+    const update = await actions.invoke({ id: "calendar.update", arguments: {
+      eventId: event.id, eventTitle: event.title, revision: event.revision, endTime: "18:00", location: "Teams",
+    } });
+    if (update.status !== "confirmation-required") throw new Error("Missing confirmation.");
+    await actions.confirm(update.pending.id);
+    expect(calendar.updateEvent).toHaveBeenCalledWith(event.id, event.revision, { endTime: "18:00", location: "Teams" });
+    const invalid = await actions.invoke({ id: "calendar.update", arguments: {
+      eventId: event.id, eventTitle: event.title, revision: event.revision, time: "18:00",
+    } });
+    if (invalid.status !== "confirmation-required") throw new Error("Missing confirmation.");
+    await expect(actions.confirm(invalid.pending.id)).rejects.toThrow("eindtijd");
+    expect(calendar.updateEvent).toHaveBeenCalledOnce();
     await expect(actions.invoke({ id: "calendar.create", arguments: { title: "Test", date: "2026-02-30", time: "10:00" } }))
       .rejects.toThrow("geldige datum");
   });
@@ -68,11 +112,14 @@ describe("desktop assistant actions", () => {
     expect(JSON.parse(first.message)).toMatchObject({ hasMore: true, nextOffset: 8 });
     expect(JSON.parse((await actions.invoke({ id: "calendar.read", arguments: { offset: 8 } })).message).events).toHaveLength(2);
     const detail = JSON.parse((await actions.invoke({ id: "calendar.read", arguments: { eventId: "event-0" } })).message);
-    expect(detail.event.notes).toHaveLength(1000);
+    expect(detail.event.notes).toHaveLength(600);
     expect(detail.notesHasMore).toBe(true);
     const rest = JSON.parse((await actions.invoke({ id: "calendar.read", arguments: { eventId: "event-0", notesOffset: detail.nextNotesOffset } })).message);
-    expect(rest.event.notes).toHaveLength(800);
-    expect(rest.notesHasMore).toBe(false);
+    expect(rest.event.notes).toHaveLength(600);
+    expect(rest.notesHasMore).toBe(true);
+    const last = JSON.parse((await actions.invoke({ id: "calendar.read", arguments: { eventId: "event-0", notesOffset: rest.nextNotesOffset } })).message);
+    expect(last.event.notes).toHaveLength(600);
+    expect(last.notesHasMore).toBe(false);
     const pending = await actions.invoke({ id: "calendar.update", arguments: { eventId: "event-0", eventTitle: "Event 0", revision, time: "16:00" } });
     if (pending.status !== "confirmation-required") throw new Error("Missing confirmation.");
     await expect(actions.confirm(pending.pending.id)).rejects.toThrow("Calendar event changed");

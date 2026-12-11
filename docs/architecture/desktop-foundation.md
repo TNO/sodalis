@@ -24,6 +24,11 @@ the patched singleton window. Creation and editing require user confirmation;
 edits also require the revision returned by a read. Calendar data stays in
 Aster's browser storage and is separate from the Home Simulator's read-only
 agenda. Reading opens the Calendar window.
+Events can include an end date and time, location, participants and notes.
+Participants are descriptive text: the calendar does not send invitations or
+create online meetings. The workflow prompt asks for missing email and
+appointment details one at a time; the model controls the conversation and
+may not always follow that instruction.
 
 The optional Gesprekslog is a Sodalis-owned Aster app, excluded from the
 assistant's app catalogue. Its in-memory trace is scoped to the requesting
