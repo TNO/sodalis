@@ -44,20 +44,21 @@ Parakeet needs more than a 2 GB Podman VM; see the
 For a single switch, set `SODALIS_PROVIDER_MODE=local` to select Parakeet,
 Phonon, and the OpenAI-compatible LLM, or `SODALIS_PROVIDER_MODE=azure` to
 select Azure STT, TTS, and LLM. Values are case-insensitive. These presets
-override `STT_PROVIDER`, `TTS_PROVIDER`, and `LLM_PROVIDER`; leave the mode
-blank for independent selections. The local preset ignores Azure settings,
+override `STT_PROVIDER`, `TTS_PROVIDER`, and `LLM_PROVIDER`, except that local
+mode honors an explicit `STT_PROVIDER=omlx`. Leave the mode blank for
+independent selections. The local preset ignores Azure settings,
 including Azure memory extraction, which switches to OpenAI-compatible
 extraction and requires its own local model configuration if memory is enabled.
 Azure mode requires all three Azure provider configurations. Switching modes
 does not delete credentials or change the Home Simulator requirement.
 
 The local preset is not a network firewall: configured OpenAI-compatible,
-Parakeet, and memory URLs may still point to remote services. Verify URLs
+Parakeet, oMLX, and memory URLs may still point to remote services. Verify URLs
 before use, and obtain consent before sending data to a cloud provider.
 
 | Role | Local selection | External selection |
 | --- | --- | --- |
-| STT | `whisper-cpp`, `whistle`, `parakeet-tdt` (blank matching URL), or `mock` | Matching provider with `WHISPER_CPP_URL`, `WHISTLE_URL`, or `PARAKEET_TDT_URL`; `azure` with `AZURE_STT_ENDPOINT` and `AZURE_STT_KEY` (real-time, max 30 s per utterance) |
+| STT | `whisper-cpp`, `whistle`, `parakeet-tdt` (blank matching URL), or `mock` | Matching provider with `WHISPER_CPP_URL`, `WHISTLE_URL`, or `PARAKEET_TDT_URL`; `omlx` with `OMLX_STT_URL` and `OMLX_STT_MODEL`; `azure` with `AZURE_STT_ENDPOINT` and `AZURE_STT_KEY` (real-time, max 30 s per utterance) |
 | TTS | `phonon` (default), `piper` (blank `PIPER_HTTP_URL`), or `mock` | `piper`/`piper-http` with `PIPER_HTTP_URL`; `azure` with `AZURE_TTS_URL`, `AZURE_TTS_KEY`, and `AZURE_TTS_VOICE` |
 | LLM | `mock`, or `openai-compatible` with `LLM_MODEL` naming a local `.gguf` and blank `LLM_BASE_URL` (Compose llama.cpp) | `openai-compatible` with `LLM_BASE_URL` and `LLM_MODEL` (the example targets host Ollama); `azure` with `AZURE_LLM_URL`, `AZURE_LLM_KEY`, and `AZURE_LLM_DEPLOYMENT` |
 | Home | `simulator` with Core and its dedicated `HOME_ASSISTANT_TOKEN`; also brings up the Home Simulator and needs `HOME_SIMULATOR_ROOT` | `external-api` with `HOME_API_URL` |
@@ -71,6 +72,7 @@ Ollama endpoint on a public network.
 An external Whisper endpoint must speak the Whisper.cpp server protocol.
 External Whistle and Parakeet TDT endpoints must speak Sodalis's local
 `POST /transcribe` protocol (raw audio, `x-sodalis-language`, JSON `{text}`).
+oMLX instead uses multipart `POST /v1/audio/transcriptions`.
 External Piper TTS must speak Piper HTTP (`POST /synthesize` with a WAV
 response); Azure TTS uses its own HTTPS SSML endpoint and streams raw
 22,050 Hz PCM through the speech API. The LLM endpoint
@@ -332,6 +334,24 @@ not the differently licensed `cactus` engine.
 The compatibility and configuration matrix for every STT candidate, with
 the consolidated measurements and recommendation, is in
 [evaluations/stt-providers.md](evaluations/stt-providers.md).
+
+### Use host-native oMLX for STT
+
+Start oMLX separately and make its OpenAI-compatible API reachable from the
+speech container. Install the desired model in oMLX, then set, for example:
+
+```dotenv
+STT_PROVIDER=omlx
+OMLX_STT_URL=http://host.docker.internal:8000/v1
+OMLX_STT_MODEL=parakeet-tdt-0.6b-v3
+```
+
+`pnpm stack:up` then uses that server without starting the Parakeet container.
+The adapter sends each recording to the configured endpoint and supports Dutch
+(`nl-NL`) and English (`en-US`). Keep the endpoint private and verify the
+address before use: a remote endpoint receives microphone audio. Sodalis does
+not start oMLX or download its model. Compatibility was checked with oMLX
+and WebM audio; other input formats depend on the oMLX server and model.
 
 ### Optional Azure AI Speech STT
 

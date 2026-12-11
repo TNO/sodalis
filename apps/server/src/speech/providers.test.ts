@@ -59,6 +59,12 @@ describe("speech provider selection", () => {
       STT_PROVIDER: "parakeet-tdt", TTS_PROVIDER: "mock",
     })).toThrow("PARAKEET_TDT_URL");
     expect(() => createSpeechProviders({
+      STT_PROVIDER: "omlx", TTS_PROVIDER: "mock",
+    })).toThrow("OMLX_STT_URL");
+    expect(() => createSpeechProviders({
+      STT_PROVIDER: "omlx", OMLX_STT_URL: "http://omlx:8000/v1", TTS_PROVIDER: "mock",
+    })).toThrow("OMLX_STT_MODEL");
+    expect(() => createSpeechProviders({
       STT_PROVIDER: "mock", TTS_PROVIDER: "azure",
     })).toThrow("AZURE_TTS_URL");
   });

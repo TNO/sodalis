@@ -105,9 +105,12 @@ timing. The Sodalis TTS route removes Markdown formatting from replies before
 passing their readable text to the selected engine. `STT_PROVIDER` defaults to
 `parakeet-tdt` (requires `PARAKEET_TDT_URL`);
 other choices are `whisper-cpp` (`WHISPER_CPP_URL`), `whistle`
-(`WHISTLE_URL`), and opt-in cloud `azure` (`AZURE_STT_ENDPOINT`,
+(`WHISTLE_URL`), `omlx` (`OMLX_STT_URL`, `OMLX_STT_MODEL`), and opt-in cloud `azure` (`AZURE_STT_ENDPOINT`,
 `AZURE_STT_KEY`; Azure Speech real-time recognition, never selected
 implicitly; requires `ffmpeg` on `PATH` when run natively).
+oMLX receives audio at its OpenAI-compatible transcription endpoint; see the
+[host-native oMLX setup](../../docs/development-stack.md#use-host-native-omlx-for-stt)
+and keep that endpoint private.
 `TTS_PROVIDER` defaults to `phonon`, which uses `PHONON_TTS_URL` (default
 `http://127.0.0.1:8880`) and `PHONON_TTS_VOICE` (`Eva` by default, or
 `Thijs`). Its local runtime and gated non-commercial Dutch model are set up

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { azureLlmSettings } from "../apps/server/src/assistant/providers.js";
+import { azureLlmSettings } from "../apps/server/src/assistant/azureLlmSettings.js";
 import {
   validateCompanionAuditSettings,
   validateCompanionSettings,
@@ -115,7 +115,8 @@ export function resolveStack(settings: Settings): StackSelection {
   if (mode) {
     settings = {
       ...settings,
-      STT_PROVIDER: mode === "local" ? "parakeet-tdt" : "azure",
+      STT_PROVIDER: mode === "local"
+        ? settings.STT_PROVIDER === "omlx" ? "omlx" : "parakeet-tdt" : "azure",
       TTS_PROVIDER: mode === "local" ? "phonon" : "azure",
       LLM_PROVIDER: mode === "local" ? "openai-compatible" : "azure",
       WHISPER_CPP_URL: "", WHISPER_MODEL: "", WHISTLE_URL: "", PIPER_HTTP_URL: "",
@@ -127,6 +128,7 @@ export function resolveStack(settings: Settings): StackSelection {
           AZURE_LLM_REASONING_EFFORT: "",
           LLM_BASE_URL: settings.LLM_BASE_URL ?? "http://host.docker.internal:11434/v1",
           LLM_MODEL: settings.LLM_MODEL || "llama3.2:3b",
+          ...(settings.STT_PROVIDER === "omlx" ? { PARAKEET_TDT_URL: "" } : {}),
           MEMORY_EXTRACT_PROVIDER: settings.MEMORY_EXTRACT_PROVIDER === "azure"
             ? "openai-compatible" : settings.MEMORY_EXTRACT_PROVIDER,
         }
@@ -142,6 +144,8 @@ export function resolveStack(settings: Settings): StackSelection {
     HOME_API_UPSTREAM: "home:3003",
     HOME_ASSISTANT_IMAGE: settings.HOME_ASSISTANT_IMAGE ||
       "ghcr.io/home-assistant/home-assistant:2026.9.4",
+    OMLX_STT_URL: "",
+    OMLX_STT_MODEL: "",
   };
   if (mode) {
     Object.assign(environment, {
@@ -230,6 +234,14 @@ export function resolveStack(settings: Settings): StackSelection {
       ? endpoint(settings.PARAKEET_TDT_URL, "PARAKEET_TDT_URL")
       : "http://parakeet-tdt:8080";
     if (!settings.PARAKEET_TDT_URL) profiles.push("parakeet-tdt");
+  } else if (stt === "omlx") {
+    environment.STT_PROVIDER = stt;
+    environment.OMLX_STT_URL = endpoint(settings.OMLX_STT_URL, "OMLX_STT_URL");
+    if (new URL(environment.OMLX_STT_URL).search) {
+      throw new Error("OMLX_STT_URL must not contain a query.");
+    }
+    if (!settings.OMLX_STT_MODEL?.trim()) throw new Error("Set OMLX_STT_MODEL.");
+    environment.OMLX_STT_MODEL = settings.OMLX_STT_MODEL.trim();
   } else if (stt === "azure") {
     const url = endpoint(settings.AZURE_STT_ENDPOINT, "AZURE_STT_ENDPOINT", true);
     const parsed = new URL(url);

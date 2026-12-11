@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
@@ -25,6 +26,42 @@ const flagOff = {
 };
 
 describe("development stack selection", () => {
+  it("loads stack configuration without initializing SQLite", () => {
+    const result = spawnSync(process.execPath, [
+      "--import", "tsx", "--input-type=module", "-e", "await import('./scripts/stack-config.ts')",
+    ], { cwd: resolve(import.meta.dirname, ".."), encoding: "utf8" });
+    expect(result.status).toBe(0);
+    expect(result.stderr).not.toContain("SQLite is an experimental feature");
+  });
+
+  it("selects oMLX STT without starting a Parakeet container, including in local mode", () => {
+    const settings = {
+      ...base, STT_PROVIDER: "omlx", OMLX_STT_URL: "http://host.docker.internal:8000/v1",
+      OMLX_STT_MODEL: "parakeet-tdt-0.6b-v3",
+    };
+    for (const mode of ["", "local"]) {
+      const selected = resolveStack({ ...settings, SODALIS_PROVIDER_MODE: mode });
+      expect(selected.profiles).not.toContain("parakeet-tdt");
+      expect(selected.environment).toMatchObject({
+        STT_PROVIDER: "omlx",
+        OMLX_STT_URL: "http://host.docker.internal:8000/v1",
+        OMLX_STT_MODEL: "parakeet-tdt-0.6b-v3",
+      });
+    }
+    const localWithPreviousParakeet = resolveStack({
+      ...settings, SODALIS_PROVIDER_MODE: "local", PARAKEET_TDT_URL: "http://old-parakeet:8080",
+    });
+    expect(localWithPreviousParakeet.environment.PARAKEET_TDT_URL).toBe("");
+    expect(() => resolveStack({ ...settings, OMLX_STT_URL: "" })).toThrow("OMLX_STT_URL");
+    expect(() => resolveStack({ ...settings, OMLX_STT_MODEL: "" })).toThrow("OMLX_STT_MODEL");
+    expect(() => resolveStack({ ...settings, OMLX_STT_URL: "http://user:pass@example.com" }))
+      .toThrow("OMLX_STT_URL");
+    expect(() => resolveStack({ ...settings, OMLX_STT_URL: "http://omlx:8000/v1?query=1" }))
+      .toThrow("OMLX_STT_URL");
+    expect(resolveStack({ ...base, OMLX_STT_URL: "http://omlx:8000/v1" })
+      .environment.OMLX_STT_URL).toBe("");
+  });
+
   it("switches between local and Azure providers without forwarding inactive settings", () => {
     const shared = {
       ...base,
@@ -42,6 +79,8 @@ describe("development stack selection", () => {
       AZURE_LLM_KEY: "llm-secret",
       AZURE_LLM_DEPLOYMENT: "deployment",
       MEMORY_EXTRACT_PROVIDER: "azure",
+      OMLX_STT_URL: "http://omlx:8000/v1",
+      OMLX_STT_MODEL: "parakeet",
       WHISPER_CPP_URL: "http://whisper.test",
       PIPER_HTTP_URL: "http://piper.test",
     };
@@ -56,6 +95,7 @@ describe("development stack selection", () => {
       AZURE_TTS_URL: "", AZURE_TTS_KEY: "", AZURE_TTS_VOICE: "",
       AZURE_LLM_URL: "", AZURE_LLM_KEY: "", AZURE_LLM_DEPLOYMENT: "",
       WHISPER_CPP_URL: "", PIPER_HTTP_URL: "",
+      OMLX_STT_URL: "", OMLX_STT_MODEL: "",
     });
 
     const azure = resolveStack({ ...shared, SODALIS_PROVIDER_MODE: "azure" });
@@ -65,6 +105,7 @@ describe("development stack selection", () => {
       AZURE_STT_KEY: "stt-secret", AZURE_TTS_KEY: "tts-secret", AZURE_LLM_KEY: "llm-secret",
       WHISPER_CPP_URL: "", PIPER_HTTP_URL: "",
       LLM_BASE_URL: "", LLM_MODEL: "",
+      OMLX_STT_URL: "", OMLX_STT_MODEL: "",
     });
     expect(() => resolveStack({ ...shared, SODALIS_PROVIDER_MODE: "azure", AZURE_TTS_KEY: "" }))
       .toThrow("AZURE_TTS_KEY");

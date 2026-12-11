@@ -1,6 +1,7 @@
 import type { SpeechRecognitionEngine } from "./WhisperCppHttpEngine.js";
 import { WhisperCppHttpEngine } from "./WhisperCppHttpEngine.js";
 import { LocalSpeechHttpEngine } from "./LocalSpeechHttpEngine.js";
+import { OmlxSttHttpEngine } from "./OmlxSttHttpEngine.js";
 import type { SpeechSynthesisEngine } from "./PiperTtsEngine.js";
 import { PiperTtsEngine } from "./PiperTtsEngine.js";
 import { PiperHttpEngine } from "./PiperHttpEngine.js";
@@ -16,6 +17,8 @@ export interface SpeechProviderSettings {
   readonly WHISPER_CPP_URL?: string;
   readonly WHISTLE_URL?: string;
   readonly PARAKEET_TDT_URL?: string;
+  readonly OMLX_STT_URL?: string;
+  readonly OMLX_STT_MODEL?: string;
   readonly AZURE_STT_ENDPOINT?: string;
   readonly AZURE_STT_KEY?: string;
   readonly PIPER_MODEL_PATH?: string;
@@ -55,6 +58,11 @@ export function createSpeechProviders(settings: SpeechProviderSettings): {
         return new LocalSpeechHttpEngine({
           serverUrl: required(settings.PARAKEET_TDT_URL, "PARAKEET_TDT_URL"),
           name: "Parakeet TDT",
+        });
+      case "omlx":
+        return new OmlxSttHttpEngine({
+          serverUrl: required(settings.OMLX_STT_URL, "OMLX_STT_URL"),
+          model: required(settings.OMLX_STT_MODEL, "OMLX_STT_MODEL"),
         });
       case "azure":
         return new AzureRealtimeSttEngine({
