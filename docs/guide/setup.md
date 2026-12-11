@@ -59,7 +59,8 @@ Phonon and Ollama,
 provider settings and URLs before starting; an existing `.env` may differ.
 Do not commit `.env`, tokens, downloaded models, or generated data.
 To switch all three AI providers together, optionally use
-`SODALIS_PROVIDER_MODE=local` or `azure`; the
+`SODALIS_PROVIDER_MODE=local` or `azure`; local mode can also use an explicitly
+selected host-native oMLX STT service. The
 [provider reference](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#choose-providers)
 explains its scope and privacy limits.
 

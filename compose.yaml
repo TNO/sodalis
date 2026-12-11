@@ -35,6 +35,8 @@ services:
       WHISPER_CPP_URL: ${WHISPER_CPP_URL:-}
       WHISTLE_URL: ${WHISTLE_URL:-}
       PARAKEET_TDT_URL: ${PARAKEET_TDT_URL:-}
+      OMLX_STT_URL: ${OMLX_STT_URL:-}
+      OMLX_STT_MODEL: ${OMLX_STT_MODEL:-}
       AZURE_STT_ENDPOINT: ${AZURE_STT_ENDPOINT:-}
       AZURE_STT_KEY: ${AZURE_STT_KEY:-}
       TTS_PROVIDER: ${TTS_PROVIDER:-phonon}
@@ -47,6 +49,8 @@ services:
       POCKET_TTS_URL: ${POCKET_TTS_URL:-}
       POCKET_TTS_API_KEY: ${POCKET_TTS_API_KEY:-}
       POCKET_TTS_VOICE: ${POCKET_TTS_VOICE:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   ai:
     container_name: ${SODALIS_SERVICE_PREFIX:-sodalis-dev}-ai
