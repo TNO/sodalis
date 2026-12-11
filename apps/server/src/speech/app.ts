@@ -444,6 +444,7 @@ export function createSpeechApp(
         language: session.language,
         signal: abortController.signal,
       });
+      abortController.signal.throwIfAborted();
       return context.json({ text: result.text });
     } catch (error) {
       const message =
@@ -452,7 +453,7 @@ export function createSpeechApp(
     } finally {
       requestSignal.removeEventListener("abort", onRequestAbort);
       session.partialProcessing = false;
-      session.abortController = undefined;
+      if (session.abortController === abortController) session.abortController = undefined;
     }
   });
 
@@ -460,7 +461,7 @@ export function createSpeechApp(
     const sessionId = context.req.param("sessionId");
     const session = sessions.get(sessionId);
     if (!session) return jsonError(context, "Speech session not found.", 404);
-    if (session.processing || session.partialProcessing) {
+    if (session.processing) {
       return jsonError(context, "Speech session is already processing.", 409);
     }
     if (!session.byteLength) {
@@ -469,6 +470,11 @@ export function createSpeechApp(
     }
 
     session.processing = true;
+    if (session.partialProcessing) {
+      session.abortController?.abort(
+        new DOMException("Interim speech recognition was superseded.", "AbortError"),
+      );
+    }
     clearTimeout(session.idleTimer);
     const abortController = new AbortController();
     session.abortController = abortController;
@@ -494,7 +500,7 @@ export function createSpeechApp(
     } finally {
       requestSignal.removeEventListener("abort", onRequestAbort);
       abortController.signal.removeEventListener("abort", cancelStream);
-      sessions.delete(sessionId);
+      if (sessions.get(sessionId) === session) sessions.delete(sessionId);
     }
   });
 

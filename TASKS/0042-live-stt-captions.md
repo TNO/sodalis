@@ -1,9 +1,11 @@
 # 0042 Improving live STT captions
 
-Status: open
+Status: blocked
 Priority: medium
 Subsystem: speech
 Depends on: 0035
+
+Evaluation: [STT providers](../docs/evaluations/stt-providers.md#longer-synthetic-dutch-replay-2026-12-11).
 
 ## Context
 
@@ -48,3 +50,20 @@ one Dutch phrase as German.
   before comparing WER differences of a few points.
 
 ## Agent Notes
+
+- The browser aborts a pending partial and starts finalization without waiting;
+  the speech API also supersedes an in-flight partial and protects cancellation
+  from late completion. The local Parakeet HTTP service, however, cannot
+  interrupt native inference and serializes calls. Measured final requests
+  still waited behind aborted inference; the end-to-end no-wait criterion is
+  therefore **not yet met**. A safe, resource-bounded engine scheduling or
+  preemption solution remains to be designed and measured.
+- Measured one 20.52 s synthetic Dutch passage, clean and with pink noise;
+  methodology, timing, revisions and contention evidence are in the linked
+  evaluation. This does not substitute for real continuous-microphone audio
+  or a representative Dutch corpus. Private reference corrections and number
+  normalisation are still needed before WER comparisons.
+- The requested Nemotron 3.5 Transcribe 30B model was assessed from NVIDIA
+  sources; it is an offline model, not the small streaming model. No weights
+  were downloaded or inference run. The decision whether to integrate another
+  true-streaming engine remains open until the missing measurements.

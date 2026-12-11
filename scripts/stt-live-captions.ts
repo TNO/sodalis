@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -75,17 +75,30 @@ async function streamClip(origin: string, id: string, path: string) {
   })) as { partialIntervalMs?: number };
   const pollMs = created.partialIntervalMs ?? 1500;
   const startedAt = performance.now();
-  const captions: { atMs: number; text: string }[] = [];
+  const captions: { atMs: number; audioBytes: number; text: string }[] = [];
   let streaming = true;
+  let uploadedBytes = 0;
+  let partialController: AbortController | undefined;
   try {
     const poller = (async () => {
       while (streaming) {
         await sleep(pollMs);
         if (!streaming) break;
-        const response = await fetch(`${endpoint}/partial`, { method: "POST" });
+        const audioBytes = uploadedBytes;
+        const controller = new AbortController();
+        partialController = controller;
+        let response: Response;
+        try {
+          response = await fetch(`${endpoint}/partial`, { method: "POST", signal: controller.signal });
+        } catch (error) {
+          if (controller.signal.aborted && !streaming) break;
+          throw error;
+        } finally {
+          if (partialController === controller) partialController = undefined;
+        }
         if (response.status === 409 || response.status === 400) continue;
         const caption = text(await checked(response));
-        if (caption) captions.push({ atMs: performance.now() - startedAt, text: caption });
+        if (streaming && caption) captions.push({ atMs: performance.now() - startedAt, audioBytes, text: caption });
       }
     })();
     // Surface poll failures after streaming instead of as an unhandled rejection.
@@ -97,21 +110,34 @@ async function streamClip(origin: string, id: string, path: string) {
         headers: { "content-type": "audio/webm" },
         body: new Blob([Uint8Array.from(chunk)], { type: "audio/webm" }),
       }));
+      uploadedBytes += chunk.byteLength;
     }
     await sleep(startedAt + durationMs - performance.now());
     streaming = false;
+    partialController?.abort();
+    const final = text(await checked(await fetch(`${endpoint}/finish`, { method: "POST" })));
+    const finalLatencyMs = performance.now() - startedAt - durationMs;
     const pollError = await pollResult;
     if (pollError) throw pollError;
-    const final = text(await checked(await fetch(`${endpoint}/finish`, { method: "POST" })));
+    const captionLagsMs = captions.flatMap((caption) => {
+      const decoded = spawnSync("ffmpeg", [
+        "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1",
+      ], { input: webm.subarray(0, caption.audioBytes), maxBuffer: 64 * 1024 * 1024 });
+      if (decoded.error) throw decoded.error;
+      const coverageMs = decoded.stdout.byteLength / 32;
+      return coverageMs > 0 ? [caption.atMs - coverageMs] : [];
+    });
     return {
       durationMs,
       firstCaptionMs: captions[0]?.atMs,
-      finalLatencyMs: performance.now() - startedAt - durationMs,
+      finalLatencyMs,
+      captionLagsMs,
       captions: captions.map((caption) => caption.text),
       final,
     };
   } catch (error) {
     streaming = false;
+    partialController?.abort();
     await fetch(endpoint, { method: "DELETE" }).catch(() => undefined);
     throw error;
   }
@@ -151,6 +177,7 @@ async function main(): Promise<void> {
       durationMs: Math.round(result.durationMs),
       firstCaptionMs: result.firstCaptionMs && Math.round(result.firstCaptionMs),
       finalLatencyMs: Math.round(result.finalLatencyMs),
+      captionLagsMs: result.captionLagsMs.map(Math.round),
       ...rewrites,
       wordErrors: score.errors,
       referenceWords: score.words,

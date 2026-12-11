@@ -128,6 +128,43 @@ describe("ServerSpeechToTextProvider", () => {
     expect(provider.capabilities.partialResults).toBe(true);
   });
 
+  it("finishes without waiting for a stalled interim request and ignores its late result", async () => {
+    let clock = 0;
+    let releasePartial!: (response: Response) => void;
+    let partialSignal: AbortSignal | undefined;
+    const onPartialError = vi.fn();
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/sessions")) return jsonResponse({ sessionId: "stalled" }, 201);
+      if (url.endsWith("/audio")) return jsonResponse({ acceptedBytes: 1 });
+      if (url.endsWith("/partial")) {
+        partialSignal = init?.signal ?? undefined;
+        return new Promise<Response>((resolve) => { releasePartial = resolve; });
+      }
+      if (url.endsWith("/finish")) return jsonResponse({ text: "De volledige zin." });
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    const session = await new ServerSpeechToTextProvider({ fetch: fetcher, now: () => clock, onPartialError })
+      .createSession({ sessionId: "stalled", language: "nl-NL", signal: new AbortController().signal });
+    await session.writeAudio({ data: new Uint8Array([1]), mimeType: "audio/webm" });
+    clock = 1600;
+    await session.writeAudio({ data: new Uint8Array([2]), mimeType: "audio/webm" });
+    const finishing = session.finish();
+    try {
+      await vi.waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).endsWith("/finish"))).toBe(true));
+      expect(partialSignal?.aborted).toBe(true);
+      await finishing;
+      const events = session.events[Symbol.asyncIterator]();
+      expect((await events.next()).value).toMatchObject({ type: "final", text: "De volledige zin." });
+      releasePartial(jsonResponse({ text: "Verouderd" }));
+      expect((await events.next()).done).toBe(true);
+      expect(onPartialError).not.toHaveBeenCalled();
+    } finally {
+      releasePartial(jsonResponse({ text: "Verouderd" }));
+      await finishing;
+    }
+  });
+
   it("reports a failed interim attempt but still transcribes the completed utterance", async () => {
     let clock = 0;
     const onPartialError = vi.fn();
