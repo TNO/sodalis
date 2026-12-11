@@ -1732,7 +1732,9 @@ skip; CI always runs them. The decision record is
 - **Gateway returns 502:** Inspect `pnpm exec tsx scripts/dev-stack.ts ps`
   and Compose logs for `speech`, `ai`, or the selected engine. Confirm the
   external URL is reachable from the container and speaks the expected
-  protocol. A host `127.0.0.1` URL points at the container itself.
+  protocol. A host `127.0.0.1` URL points at the container itself. Assistant
+  configuration retries brief startup 502s; if the error persists after startup,
+  inspect the AI service and reload the desktop.
 - **Home route unavailable:** Complete Core onboarding, set the dedicated
   user's token, disable admin mode, and restart. If using `external-api`,
   verify that service implements Sodalis's semantic Home API rather than
