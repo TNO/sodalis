@@ -67,3 +67,8 @@ one Dutch phrase as German.
   sources; it is an offline model, not the small streaming model. No weights
   were downloaded or inference run. The decision whether to integrate another
   true-streaming engine remains open until the missing measurements.
+- 2026-12-11: An isolated local oMLX probe of Cohere Transcribe 2 Nano 8-bit
+  succeeded with a newer MLX-Audio runtime, including Dutch “Ja” and “Nee”;
+  the installed oMLX runtime could not load it. Results and limits are in
+  the [STT evaluation](../docs/evaluations/stt-providers.md#cohere-transcribe-2-nano-local-omlx-probe-2026-12-11).
+  This does not resolve the cancellation or microphone-test blockers.
