@@ -516,6 +516,7 @@ export {
   type CompanionWorkflowEvent,
   type CompanionWorkflowStartRequest,
   type ServerWorkflowClientOptions,
+  type WorkflowActionResult,
 } from "./ServerWorkflowClient.js";
 export {
   WorkflowConversationOrchestrator,

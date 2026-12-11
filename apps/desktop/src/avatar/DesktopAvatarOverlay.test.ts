@@ -12,6 +12,7 @@ import {
   createAssistantActionRuntime,
   readAssistantMode,
   WorkflowConversationOrchestrator,
+  ServerWorkflowClient,
   ServerNotificationClient,
   type AppActionDefinition,
 } from "@sodalis/assistant";
@@ -105,6 +106,41 @@ describe("DesktopAvatarOverlay", () => {
     expect(ServerNotificationClient.prototype.poll).toHaveBeenCalledWith(expect.objectContaining({
       sessionId: expect.any(String), signal: expect.any(AbortSignal),
     }));
+  });
+
+  it("offers a workflow action's exact confirmation through the desktop UI", async () => {
+    vi.mocked(readAssistantMode).mockResolvedValue("workflow");
+    const sent = vi.fn(async () => "Sent mock mail.");
+    const actionRuntime = createAssistantActionRuntime([{
+      id: "mail.send", description: "Send", risk: "external-effect", requiresConfirmation: true,
+      inputSchema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
+      confirmationPhrase: "confirm send", confirmationSummary: ({ to }) => `Send to ${to}?`, execute: sent,
+    }]);
+    vi.spyOn(ServerWorkflowClient.prototype, "start").mockImplementation(async function* (request) {
+      yield { type: "started", workflowId: request.workflowId, sequence: 0 };
+      yield { type: "action", workflowId: request.workflowId, sequence: 1, sessionId: request.sessionId,
+        requestId: "action-1", invocation: { id: "mail.send", arguments: { to: "anne@example.test" } } };
+      await new Promise<void>((resolve) => request.signal.addEventListener("abort", () => resolve(), { once: true }));
+    });
+    const receipt = vi.spyOn(ServerWorkflowClient.prototype, "actionResult").mockResolvedValue("accepted");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "TTS unavailable" }, { status: 503 })));
+    const host = document.createElement("div");
+    mountedHost = host;
+    document.body.append(host);
+    m.mount(host, { view: () => m(DesktopAvatarOverlay, { actionRuntime }) });
+    await vi.waitFor(() => expect(host.querySelector('[aria-label="Start a conversation with Sodalis"]')).not.toBeNull());
+    host.querySelector<HTMLButtonElement>('[aria-label="Start a conversation with Sodalis"]')!.click();
+    await vi.waitFor(() => expect(host.querySelector("#avatar-conversation-input")).not.toBeNull());
+    const input = host.querySelector<HTMLInputElement>("#avatar-conversation-input")!;
+    input.value = "Send mail";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(host.textContent).toContain("Send to anne@example.test?"));
+    expect(sent).not.toHaveBeenCalled();
+    host.querySelector<HTMLButtonElement>(".avatar-conversation-confirmation-actions button")!.click();
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledWith({ to: "anne@example.test" }));
+    await vi.waitFor(() => expect(receipt).toHaveBeenCalledWith(expect.any(String), expect.any(String), "action-1",
+      { status: "completed", message: "Sent mock mail." }));
   });
 
   it("shows configuration failure without enabling a microphone or falling back to turn mode", async () => {

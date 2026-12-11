@@ -68,7 +68,7 @@ export async function createCompanionHarnessFromEnv(
     ...options,
     maxConcurrentWorkflows: 1,
     ...(auditEnabled ? { audit: new FileCompanionAuditWriter() } : {}),
-    createSession: async ({ history, question, budget, observeModelRequest, memory, requestSideSession, notificationOnly }) => {
+    createSession: async ({ history, question, budget, observeModelRequest, memory, requestSideSession, notificationOnly, desktopActions }) => {
       const snapshot = bridge ? await buildSimulatorHouseholdContext(bridge, { timeZone }) : undefined;
       let simulationTime = snapshot?.clock?.now;
       const simulator = bridge ? {
@@ -91,9 +91,11 @@ export async function createCompanionHarnessFromEnv(
         : [];
       // Bytes conservatively bound tokens, including tool/history/prompt overhead.
       const contextBudget = model.model.contextWindow - model.model.maxTokens -
-        Buffer.byteLength(JSON.stringify({ history, question, tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) })) - 16_384;
+        Buffer.byteLength(JSON.stringify({ history, question, desktop: desktopActions ? { actions: desktopActions.availableActions, context: desktopActions.appContext } : undefined,
+          tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) })) - 16_384;
       return createCompanionSession({
         model,
+        ...(desktopActions && !notificationOnly ? { desktopActions } : {}),
         ...(requestSideSession ? { requestSideSession } : {}),
         ...(memory ? { memory } : {}),
         history,

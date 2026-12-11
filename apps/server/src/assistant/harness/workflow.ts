@@ -1,5 +1,5 @@
 import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { ConversationMessage } from "@sodalis/assistant";
+import type { AssistantActionInvocation, AssistantAppContext, AvailableAppAction, ConversationMessage, WorkflowActionResult } from "@sodalis/assistant";
 import type { ToolBudget } from "./tools.js";
 import type { CompanionModelRequestObservation } from "./companionSession.js";
 import type { CompanionAuditEvent, CompanionAuditSink } from "./audit.js";
@@ -7,6 +7,7 @@ import type { MemoryService } from "@sodalis/memory";
 import { randomUUID } from "node:crypto";
 import { refreshCompanionContext } from "./companionSession.js";
 import type { SideSessionRequest } from "./sessionTools.js";
+import type { DesktopActionSession } from "./desktopActions.js";
 
 /**
  * One foreground companion workflow per resident conversation: start, steer
@@ -19,6 +20,8 @@ export type WorkflowFailureCode = "model_error" | "empty" | "limit" | "timeout" 
 
 export type WorkflowEvent =
   | { readonly type: "started"; readonly workflowId: string; readonly sequence: number }
+  | { readonly type: "action"; readonly workflowId: string; readonly sequence: number; readonly sessionId: string; readonly requestId: string; readonly invocation: AssistantActionInvocation }
+  | { readonly type: "action_cancelled"; readonly workflowId: string; readonly sequence: number; readonly requestId: string }
   | { readonly type: "session"; readonly workflowId: string; readonly sequence: number; readonly sessionId: string; readonly state: "paused" | "running" }
   | { readonly type: "side_result"; readonly workflowId: string; readonly sequence: number; readonly sessionId: string; readonly inputId: string; readonly outcome: "answer" | "failed" | "cancelled"; readonly text: string }
   | { readonly type: "answer"; readonly workflowId: string; readonly sequence: number; readonly inputId: string; readonly text: string }
@@ -61,6 +64,8 @@ export interface WorkflowStartInput {
   readonly messages: readonly ConversationMessage[];
   /** Host-only notification requests cannot authorize tools or create learned user facts. */
   readonly notificationOnly?: boolean;
+  readonly availableActions?: readonly AvailableAppAction[];
+  readonly appContext?: AssistantAppContext;
 }
 
 export type WorkflowStartResult =
@@ -81,6 +86,7 @@ export interface CompanionWorkflowsOptions {
     readonly sessionId: string;
     readonly notificationOnly: boolean;
     readonly requestSideSession?: SideSessionRequest;
+    readonly desktopActions?: DesktopActionSession;
   }) => Promise<AgentSession>;
   /** Trusted host binding; never selected by a model or request payload. */
   readonly memoryForSession?: (sessionId: string) => MemoryService | undefined;
@@ -223,6 +229,8 @@ function providerUsage(value: unknown): Record<string, unknown> {
 }
 
 class WorkflowRun {
+  private desktopAction: { readonly requestId: string; readonly sessionId: string; readonly resolve: (result: WorkflowActionResult) => void } | undefined;
+  private stoppedAction: "cancelled" | "failed" | "uncertain" | undefined;
   readonly sessionId: string;
   readonly workflowId: string;
   private state: "running" | "done" = "running";
@@ -317,6 +325,7 @@ class WorkflowRun {
         question: this.input.messages.at(-1)!.content,
         sessionId: this.sessionId,
         notificationOnly: this.input.notificationOnly ?? false,
+        ...this.desktopActionsFor(this.sessionId),
         ...(!this.input.notificationOnly ? { requestSideSession: (purpose: string) => this.requestSide(purpose) } : {}),
         ...(this.memory ? { memory: this.memory } : {}),
         budget: { onUnproductive: () => this.stopAtLimit("limit") },
@@ -346,6 +355,8 @@ class WorkflowRun {
   steer(inputId: string, text: string): SteerResult {
     if (this.accepted.has(inputId)) return "duplicate";
     if (this.state !== "running") return "not_running";
+    if (this.desktopAction) this.cancelDesktopAction();
+    if (this.stoppedAction) return "conflict";
     if (this.steeringInputs >= this.limits.maxSteeringInputs) return "conflict";
     this.steeringInputs += 1;
     this.accepted.add(inputId);
@@ -380,6 +391,52 @@ class WorkflowRun {
     if (this.sideCount >= 4) return "limit";
     this.pendingSide = purpose.trim();
     return "queued";
+  }
+
+  private desktopActionsFor(sessionId: string): { desktopActions?: DesktopActionSession } {
+    const actions = this.input.availableActions;
+    if (this.notificationOnly || !actions?.length) return {};
+    return { desktopActions: {
+      availableActions: actions,
+      ...(this.input.appContext ? { appContext: this.input.appContext } : {}),
+      request: (invocation, signal) => {
+        if (!this.running || signal?.aborted || this.desktopAction || this.stoppedAction ||
+            sessionId !== (this.sideActive ? this.sideSessionId : this.sessionId) ||
+            !actions.some(({ id }) => id === invocation.id)) {
+          if (this.running && !this.stoppedAction) this.stoppedAction = this.desktopAction ? "uncertain" : "failed";
+          return Promise.resolve({ status: "failed", message: "This action is unavailable for the current desktop session." });
+        }
+        return new Promise<WorkflowActionResult>((resolve) => {
+          const requestId = randomUUID();
+          const onAbort = () => this.cancelDesktopAction();
+          this.desktopAction = { requestId, sessionId, resolve: (result) => {
+            signal?.removeEventListener("abort", onAbort);
+            this.desktopAction = undefined;
+            this.recordAudit("desktop.action.result", { requestId, ownerSessionId: sessionId, actionId: invocation.id, result });
+            resolve(result);
+          } };
+          signal?.addEventListener("abort", onAbort, { once: true });
+          this.recordAudit("desktop.action.requested", { requestId, ownerSessionId: sessionId, invocation });
+          this.emit({ type: "action", workflowId: this.workflowId, sequence: this.sequence++, sessionId, requestId, invocation });
+        });
+      },
+    } };
+  }
+
+  actionResult(sessionId: string, requestId: string, result: WorkflowActionResult): "accepted" | "conflict" {
+    const pending = this.desktopAction;
+    if (!this.running || pending?.sessionId !== sessionId || pending.requestId !== requestId) return "conflict";
+    if (result.status !== "completed") this.stoppedAction = result.status;
+    pending.resolve(result);
+    return "accepted";
+  }
+
+  private cancelDesktopAction(): void {
+    const pending = this.desktopAction;
+    if (!pending) return;
+    this.stoppedAction = "uncertain";
+    this.emit({ type: "action_cancelled", workflowId: this.workflowId, sequence: this.sequence++, requestId: pending.requestId });
+    pending.resolve({ status: "uncertain", message: "Waiting for this action was cancelled. A pending confirmation must be discarded; execution already in flight may have occurred. Do not retry automatically." });
   }
 
   resume(sessionId: string): "accepted" | "conflict" {
@@ -424,6 +481,7 @@ class WorkflowRun {
       const session = await this.createSession!({
         sessionId: this.sideSessionId, history: [], question: purpose,
         notificationOnly: false,
+        ...this.desktopActionsFor(this.sideSessionId),
         budget: { onUnproductive: () => this.stopAtLimit("limit") },
         ...(this.memory ? { memory: this.memory } : {}),
         ...(this.audit ? { observeModelRequest: (observation) => this.recordModelRequest(observation) } : {}),
@@ -446,6 +504,10 @@ class WorkflowRun {
   }
 
   private completeSide(event: TerminalWorkflowEvent): void {
+    if (this.stoppedAction) {
+      event = { type: "answer", workflowId: this.workflowId, sequence: 0, inputId: this.latestAcceptedInputId, text: this.stoppedActionText() };
+      this.stoppedAction = undefined;
+    }
     this.sideActive = false;
     this.transitioning = false;
     this.waitingForResume = true;
@@ -628,6 +690,11 @@ class WorkflowRun {
       this.finishFailed(this.limitCode);
       return;
     }
+    if (this.stoppedAction) {
+      this.finish({ type: "answer", workflowId: this.workflowId, sequence: this.sequence++,
+        inputId: this.latestAcceptedInputId, text: this.stoppedActionText() });
+      return;
+    }
     if (aborted) {
       this.finishFailed("internal");
       return;
@@ -671,6 +738,12 @@ class WorkflowRun {
     });
   }
 
+  private stoppedActionText(): string {
+    if (this.stoppedAction === "cancelled") return "De actie is geannuleerd en niet bevestigd.";
+    if (this.stoppedAction === "failed") return "De actie is niet beschikbaar of is mislukt.";
+    return "Het resultaat van de actie is onzeker. De actie kan al zijn uitgevoerd; controleer dit voordat je het opnieuw probeert.";
+  }
+
   private stopAtLimit(code: "limit" | "timeout"): void {
     if (this.state !== "running" || this.limitCode) return;
     this.limitCode = code;
@@ -689,6 +762,11 @@ class WorkflowRun {
   }
 
   private finishFailed(code: WorkflowFailureCode): void {
+    if (this.stoppedAction) {
+      this.finish({ type: "answer", workflowId: this.workflowId, sequence: this.sequence++,
+        inputId: this.latestAcceptedInputId, text: this.stoppedActionText() });
+      return;
+    }
     this.finish({
       type: "failed",
       workflowId: this.workflowId,
@@ -735,6 +813,7 @@ class WorkflowRun {
   }
 
   private release(): void {
+    this.cancelDesktopAction();
     clearTimeout(this.timer);
     this.unsubscribe?.();
     const sessions = new Set([this.session, this.mainSession].filter((session): session is AgentSession => Boolean(session)));
@@ -911,6 +990,10 @@ export class CompanionWorkflows {
 
   cancel(workflowId: string): CancelResult {
     return this.runs.get(workflowId)?.cancel() ?? "not_running";
+  }
+
+  actionResult(workflowId: string, sessionId: string, requestId: string, result: WorkflowActionResult): "accepted" | "conflict" {
+    return this.runs.get(workflowId)?.actionResult(sessionId, requestId, result) ?? "conflict";
   }
 
   resume(workflowId: string, sessionId: string): "accepted" | "conflict" {

@@ -41,6 +41,8 @@ describe("server workflow client", () => {
     await expect(out([{ type: "answer", workflowId: "workflow-1", sequence: 1, inputId: "i", text: "x" }])).rejects.toThrow(/stale/);
     await expect(out([{ type: "started", workflowId: "other", sequence: 0 }])).rejects.toThrow(/stale/);
     await expect(out([{ type: "answer", workflowId: "workflow-1", sequence: 0, inputId: "i", text: "" }])).rejects.toThrow(/invalid/);
+    await expect(out([{ type: "action", workflowId: "workflow-1", sequence: 0, requestId: "a", sessionId: "s",
+      invocation: { id: "mail.send", arguments: "not-an-object" } }])).rejects.toThrow(/invalid/);
     await expect(collect(new ServerWorkflowClient({ fetch: async () => sse([], { "x-sodalis-workflow-id": "other" }) })))
       .rejects.toThrow(/mismatched/);
   });

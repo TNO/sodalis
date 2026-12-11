@@ -14,6 +14,7 @@ import { COMPANION_SYSTEM_PROMPT } from "./prompt.js";
 import type { MemoryService, RecallRequest } from "@sodalis/memory";
 import { createMemoryTool } from "./memory.js";
 import { createSideSessionTool, type SideSessionRequest } from "./sessionTools.js";
+import { createDesktopActionTool, type DesktopActionSession } from "./desktopActions.js";
 
 /**
  * Pi always adds a `<cwd>` prompt section and resolves built-in tool paths
@@ -138,6 +139,7 @@ export interface CompanionSessionOptions {
   /** Replaces the complete host addendum on an explicitly requested continuation. */
   readonly refreshContext?: () => Promise<string>;
   readonly requestSideSession?: SideSessionRequest;
+  readonly desktopActions?: DesktopActionSession;
 }
 
 /** One temporary in-memory Pi session for a single foreground workflow. */
@@ -161,6 +163,7 @@ export async function createCompanionSession(options: CompanionSessionOptions): 
   const resourceLoader = await explicitResources(observeModelRequest, settingsManager, options.appendSystemPrompt, options.memory, recalls,
     options.refreshContext ? () => context : undefined);
   const tools = [...options.tools, ...(options.memory ? [createMemoryTool(options.memory, recalls)] : []),
+    ...(options.desktopActions ? [createDesktopActionTool(options.desktopActions)] : []),
     ...(options.requestSideSession ? [createSideSessionTool(options.requestSideSession)] : [])];
   const start = Date.now() - options.history.length;
   options.history.forEach((message, index) => {

@@ -14,7 +14,8 @@ sections below describe the alternative graph configuration, not the default
 simulated-home replay.
 
 The opt-in Pi workflow investigates household questions through successive
-read-only tool calls. It is a companion, not a coding agent. The architectural
+read-only home calls and may request registered semantic desktop actions. It
+is a companion, not a coding agent. The architectural
 decision and its trade-offs are in [ADR 0007](../adr/0007-companion-harness.md).
 Configuration, route bodies, response codes, and local startup belong in the
 [server guide](../../apps/server/README.md#companion-workflow-pi-harness).
@@ -33,11 +34,11 @@ it is **not yet a feature-complete replacement** for turn mode.
 
 | Aspect | Turn mode | Workflow mode |
 | --- | --- | --- |
-| Intended use | Existing conversational desktop assistant, including registered app actions and optional memory. | Read-only household investigation whose next lookup depends on earlier evidence. |
+| Intended use | Existing conversational desktop assistant, including registered app actions and optional memory. | Household investigation and registered desktop actions through a bounded tool loop. |
 | Runtime | Sodalis turn orchestration and its LLM provider adapter; no Pi loop. | Pi SDK embedded in the same AI process, controlled by Sodalis lifecycle and tool code; no Pi CLI or shell-script harness. |
 | Reasoning over tools | Generates a structured utterance with an optional desktop action. Action results are not fed back into a continuing model/tool loop. Optional memory recall can trigger a second generation. | Repeated model/tool iterations can discover entities, inspect relationships, and read configured observations before answering. It can also answer without tools. |
-| Available context | Bounded conversation history, optional current app identity and registered semantic action descriptions; consent-governed recalled memory when enabled. No app document contents or DOM. | Complete supplied household/resident startup context, bounded history, read-only home tools and optional consent-governed memory. Context is refreshed before main-session resume. No app context/action registry or DOM. |
-| Desktop actions | Supported through the trusted action registry. External-effect and destructive actions require exact-action confirmation. | Not supported. Selecting this mode does not grant Pi desktop or device-control authority. |
+| Available context | Bounded conversation history, optional current app identity and registered semantic action descriptions; consent-governed recalled memory when enabled. No app document contents or DOM. | Supplied household/resident startup context, bounded history, optional semantic app identity/action metadata and consent-governed memory. Household context refreshes before main-session resume; no app document contents or DOM. |
+| Desktop actions | Supported through the trusted action registry. External-effect and destructive actions require exact-action confirmation. | Requests use the same desktop registry and confirmation policy; the model receives the actual result, not confirmation authority. No arbitrary desktop access. |
 | Home data | No Pi home-investigation tools on this path. | The simulated-home selection uses five read-only Home Simulator replay tools. The alternative graph path uses `find_entities`, `inspect_neighborhood`, and `read_external_data`. Missing sources produce explicit unavailable results. |
 | Long-term memory | Optional retrieval and recording under existing consent, health-consent, retention, and deletion policies. | Uses the same configured service, permissions, retrieval bounds, and controls; records accepted user inputs and final delivered answers only. |
 | Working history | Short in-memory resident conversation; no automatic persisted conversation transcript. | Fresh in-memory Pi main session per workflow, retained during isolated side sessions. No automatic Pi transcript archive or process-restart recovery. |
@@ -72,16 +73,14 @@ it is **not yet a feature-complete replacement** for turn mode.
   home, the Home Simulator bridge) are only needed for workflow investigation,
   not for ordinary conversation with Pi.
 
-For example, "Help me reply to this email" needs turn mode's registered desktop
-actions today. "What is the bedroom temperature?" can use workflow mode to find
+For example, workflow mode can use registered mock Mail actions to help with
+a message. "What is the bedroom temperature?" can use workflow mode to find
 the room, discover its sensor/data reference, and read a timestamped observation.
 Neither mode gains arbitrary shell, filesystem, imported-app, or network
 capabilities from a model response.
 
-The paths remain separate to preserve existing desktop-action and memory
-behavior while the read-only Pi investigation is evaluated. Bringing those
-capabilities into Pi requires explicit implementation and policy work, not
-simply changing the mode flag. Real-model reasoning quality and latency remain
+Both paths retain the desktop action and memory policy boundaries, but differ
+in orchestration and presentation. Real-model reasoning quality and latency remain
 acceptance work; see [task 0067](../../TASKS/0067-companion-harness.md).
 
 ### Planned execution-path target
@@ -181,9 +180,28 @@ waits for abort acknowledgement before reporting cancellation and returning
 focus. Whole-workflow cancellation/disconnect releases both sessions.
 There is no conversation restart recovery or automatic action retry.
 Host timeouts still bound the complete workflow, including acknowledgement.
-Existing action confirmations are unchanged: Pi still has no registered
-desktop actuator/confirmation capability, so a curtain request must report
-that limitation rather than claim control. That bridge remains task 0077.
+Pi may request a registered semantic action from the desktop; a curtain
+request is available only if an appropriate trusted action is actually
+registered. There is no new curtain action or simulator actuator in 0077.
+
+### Confirmed desktop actions (0077)
+
+The desktop supplies bounded semantic app/action metadata at workflow start.
+The host exposes `invoke_desktop_action` only for user-directed sessions with
+available actions. An SSE action request carries the owning main/side session
+and an opaque request ID; Pi waits for the matching desktop result. The desktop
+revalidates current action registration and arguments through
+`AssistantActionRuntime`. High-risk actions require its exact pending action
+and arguments to be confirmed through the GUI or the configured voice phrase.
+Approval is never a model tool. Refusal, cancellation, failure and uncertainty
+are host-reported rather than presented as model-generated success.
+
+Newer input, timeout, cancellation, side-session termination and disconnect
+invalidate pending requests. Once execution begins it cannot be rolled back:
+its outcome may be uncertain, and automatic retries are prohibited. The action
+list is a start-time discovery snapshot; the desktop checks current availability
+at invocation and again at confirmation. Notification sessions have no action
+tool. No DOM, imported content, arbitrary global, or direct Aster API is exposed.
 
 The coordinator also accepts bounded, deduplicated host-only notification
 requests. They wait for workflow/presentation availability, revalidate before
@@ -257,14 +275,16 @@ flowchart LR
     subgraph Desktop["Resident desktop"]
         UI["Conversation and speech"]
         Client["Workflow client"]
+        Actions["Semantic action runtime and confirmation"]
         Aster["Aster iframe / imported-app sandbox"]
         UI --> Client
+        Client --> Actions
     end
     subgraph Server["AI service process - not an OS sandbox"]
         Routes["Workflow routes"]
         Host["Host lifecycle and answer gate"]
         Pi["Pi session and explicit prompt"]
-        Tools["Three bounded read-only tools"]
+        Tools["Bounded read-only home tools"]
         Graph["Fixed graph queries"]
         Reader["Configured SQLite reader"]
         Model["Provider adapter / server-side credentials"]
@@ -275,17 +295,16 @@ flowchart LR
         Tools --> Graph
         Tools --> Reader
     end
-    Client -->|"start / steer / cancel"| Routes
-    Routes -->|"SSE lifecycle / settled answer"| Client
+    Client -->|"start / steer / cancel / action result"| Routes
+    Routes -->|"SSE lifecycle / action request / settled answer"| Client
     Graph --> Neo4j["Scoped home_simulator import"]
     Reader --> SQLite["Configured readings database"]
     Model --> Provider["Selected LLM provider"]
 ```
 
-There is deliberately no workflow-to-Aster action or DOM edge. Preserve Aster's
-iframe isolation and the narrow `desktop-host` boundary: no imported app
-content, DOM, or arbitrary globals are exposed. A future desktop-action bridge
-must preserve [ADR 0003](../adr/0003-trusted-desktop-boundary.md).
+The semantic action runtime uses the existing narrow `desktop-host` boundary.
+Aster's iframe isolation remains intact: no imported app content, DOM, or
+arbitrary globals are exposed ([ADR 0003](../adr/0003-trusted-desktop-boundary.md)).
 
 Only explicitly configured sources and capabilities execute. Model output and
 graph connection metadata grant no network or filesystem authority. Personal
@@ -369,7 +388,7 @@ fetch current contents, not reuse a previous answer.
 With `HOME_PROVIDER=simulator` the stack selects the Home Simulator instead of
 the graph ([ADR 0009](../adr/0009-home-simulator-host-bridge.md)): when
 `HOME_SIMULATOR_BRIDGE_URL` is set the workflow offers exactly five read-only
-tools instead of the graph and SQLite tools: `query_sensor_data`, `get_context`,
+Home Simulator tools instead of the graph and SQLite tools: `query_sensor_data`, `get_context`,
 `query_ontology`, `query_weather` and `get_agenda`
 ([homeSimulator.ts](../../apps/server/src/assistant/harness/homeSimulator.ts)).
 They reach the avatar role of the Home Simulator's MCP server only through a
@@ -879,10 +898,9 @@ while retaining separate client registrations, grants and token lifecycles. Memo
 policy is decided before harness integration
 ([0075](../../TASKS/0075-decide-harness-memory-and-context.md),
 [0076](../../TASKS/0076-preserve-memory-in-harness.md)); existing confirmed
-actions and steering parity are separately tracked
-([0077](../../TASKS/0077-preserve-confirmed-actions-in-harness.md),
-[0078](../../TASKS/0078-verify-harness-steering.md)). Only the sensor journey,
-memory integration, action parity, and steering verification block the planned
+actions are connected in [0077](../../TASKS/0077-preserve-confirmed-actions-in-harness.md);
+steering parity remains separately tracked in [0078](../../TASKS/0078-verify-harness-steering.md).
+Only the sensor journey, memory integration, action parity, and steering verification block the planned
 one-path convergence in task
 [0079](../../TASKS/0079-converge-on-harness-execution-path.md).
 
@@ -1140,7 +1158,7 @@ and [Google server OAuth](https://developers.google.com/identity/protocols/oauth
 
 ## Existing turn path and memory
 
-The desktop workflow path is opt-in and offers no app actions. Existing
+The desktop workflow path is opt-in. Existing
 [turn orchestration](../../apps/server/src/assistant/app.ts) retains optional
 memory retrieval/recording through
 [memoryConfig.ts](../../apps/server/src/assistant/memoryConfig.ts).
@@ -1158,8 +1176,8 @@ The existing [assistant flow](../../packages/assistant/src/index.ts) executes
 structured actions through
 [AssistantActions.ts](../../packages/assistant/src/AssistantActions.ts), with
 desktop-side exact-action confirmation. It does not return action results into
-another model iteration. Moving actions into Pi requires a separate bridge and
-must not weaken confirmations.
+another model iteration. Workflow mode uses the separate bridge described
+above and returns only desktop-reported results to Pi.
 
 ## Behavior-test map
 
@@ -1182,6 +1200,7 @@ skips without its local Neo4j settings.
 | Opt-in actual simulator snapshot journey, source provenance, fixed-clock grounded answer and per-run audit correlation (not live/model-quality acceptance) | [workflow.test.ts](../../apps/server/src/assistant/harness/workflow.test.ts), [snapshot projection](../../apps/server/src/assistant/harness/simulatorSnapshot.test-support.ts) |
 | Actual imported schema and supported source reads, without models; local only, against the `home_simulator` Neo4j test container | [homeGraph.integration.test.ts](../../apps/server/src/assistant/harness/homeGraph.integration.test.ts) |
 | Speech-stop/steer distinction, in-transit answers, newer input | [WorkflowConversation.test.ts](../../packages/assistant/src/WorkflowConversation.test.ts) |
+| Desktop action authorization, exact GUI/voice confirmation, side ownership, cancellation and uncertain outcomes | [AssistantActions.test.ts](../../packages/assistant/src/AssistantActions.test.ts), [WorkflowConversation.test.ts](../../packages/assistant/src/WorkflowConversation.test.ts), [routes.test.ts](../../apps/server/src/assistant/harness/routes.test.ts), [DesktopAvatarOverlay.test.ts](../../apps/desktop/src/avatar/DesktopAvatarOverlay.test.ts) |
 | HTTP/SSE transport | [ServerWorkflowClient.test.ts](../../packages/assistant/src/ServerWorkflowClient.test.ts) |
 | Runtime mode discovery and explicit failures | [assistantMode.test.ts](../../packages/assistant/src/assistantMode.test.ts), [DesktopAvatarOverlay.test.ts](../../apps/desktop/src/avatar/DesktopAvatarOverlay.test.ts) |
 | Home Simulator tool surface, simulated now, unavailable reporting, sensor read clamping and result bounds | [homeSimulator.test.ts](../../apps/server/src/assistant/harness/homeSimulator.test.ts) |

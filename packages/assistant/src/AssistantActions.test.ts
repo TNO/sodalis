@@ -29,6 +29,19 @@ function createSendAction(
 }
 
 describe("AssistantActionRuntime", () => {
+  it("refuses a pending action if its registration is no longer authorized", async () => {
+    const execute = vi.fn(async () => "Sent.");
+    let enabled = true;
+    const action = createSendAction(execute);
+    const runtime = createAssistantActionRuntime(() => enabled ? [action] : []);
+    const result = await runtime.invoke({ id: "mail.send", arguments: { to: "alice", subject: "hello" } });
+    if (result.status !== "confirmation-required") throw new Error("Expected confirmation.");
+    enabled = false;
+    await expect(runtime.confirm(result.pending.id)).rejects.toThrow(/not available/);
+    expect(execute).not.toHaveBeenCalled();
+    expect(runtime.getPendingConfirmation()).toBeUndefined();
+  });
+
   it("requires application confirmation for external effects even if metadata opts out", async () => {
     const execute = vi.fn(async () => "Message sent.");
     const runtime = createAssistantActionRuntime([createSendAction(execute)]);

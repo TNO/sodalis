@@ -24,11 +24,14 @@ from those capabilities.
 ### Defined simulator-first follow-ups
 
 The four tasks confirmed on 2026-12-10 sequence this work. Memory integration
-in 0076, household startup context in 0119, and in-process side-session
-coordination in 0118 and native opt-in reactive rules in 0120 are implemented:
+in 0076, household startup context in 0119, in-process side-session
+coordination in 0118 and native opt-in reactive rules in 0120 are implemented.
+The related confirmed desktop-action bridge in 0077 is also implemented:
 
 - [0076](https://github.com/TNO/sodalis/blob/main/TASKS/0076-preserve-memory-in-harness.md)
   integrates existing permission-governed memory into Pi.
+- [0077](https://github.com/TNO/sodalis/blob/main/TASKS/0077-preserve-confirmed-actions-in-harness.md)
+  connects existing registered desktop actions with desktop-owned confirmation.
 - [0118](https://github.com/TNO/sodalis/blob/main/TASKS/0118-session-coordination.md)
   safely pauses a main conversation for a short side session and resumes it.
 - [0119](https://github.com/TNO/sodalis/blob/main/TASKS/0119-household-session-context.md)

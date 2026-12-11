@@ -80,7 +80,9 @@ convergence is implemented.
   runs, caching, and additional readers require concrete journeys or measurements.
 - The initial workflow path had neither desktop actions nor long-term memory.
   Task 0076 subsequently connected the existing consent-governed memory service
-  without changing its policy. Desktop actions remain separate work.
+  without changing its policy. Task 0077 subsequently connected registered
+  semantic desktop actions through the existing desktop-owned confirmation
+  boundary; proactive sessions still have no action authority.
   The existing turn path retains its action and optional-memory behavior.
   Pi working context is not a replacement for layered memory.
 - [ADR 0003](0003-trusted-desktop-boundary.md) still governs Aster/desktop access;

@@ -156,7 +156,8 @@ them.
 Sodalis has two execution paths: **turn mode** (`COMPANION_HARNESS=off`, also
 used when unset) retains desktop actions and optional consent-based memory;
 **workflow mode** (`COMPANION_HARNESS=pi`) uses an embedded Pi investigation
-loop with read-only home tools and optional consent-governed memory, but no desktop actions.
+loop with read-only home tools, registered semantic desktop actions and
+optional consent-governed memory.
 Both use the same selected model provider and desktop speech facilities.
 The standard `.env.example` enables workflow mode with the simulated home, which
 needs `HOME_SIMULATOR_ROOT` (see [Home Simulator replay tools](#home-simulator-replay-tools));
@@ -230,9 +231,20 @@ desktop waits for side-result speech to end, then posts
 stale side ID returns 409. Stop during a side task posts
 `/api/assistant/workflows/:workflowId/side/cancel`; abort must settle before
 the main session can resume. These routes do not execute or confirm Home
-actions. The configured avatar has one executing workflow; original model/
-tool/steering/timeout budgets apply across all handoffs. Broader action
-support remains in 0077.
+actions themselves. The configured avatar has one executing workflow;
+original model/tool/steering/timeout budgets apply across all handoffs.
+
+The desktop supplies its current semantic app identity and available action
+descriptors at workflow start. Pi may request a registered action, but the
+desktop independently checks its current availability and arguments and
+owns exact-action confirmation by GUI or the displayed voice phrase. The
+model cannot confirm; only the desktop's action result returns to Pi.
+Pending requests belong to the main or side session that requested them.
+Stop, disconnect, newer input or timeout invalidates pending confirmation.
+An action already executing may still take effect; uncertain outcomes are
+reported and never automatically retried. Proactive notification sessions
+have no action capability. This adds no Home Simulator controls or new
+action definitions; real Home actions remain subject to their own policy.
 
 ### Reactive household notifications (0120)
 
@@ -335,7 +347,7 @@ profiles. Tools refresh the replay clock before reads, so queries made later
 do not reuse old-clock results. See the
 [context contract and limits](../../docs/architecture/companion-harness.md#household-startup-context-0119).
 
-An opt-in, read-only second path embeds the [Pi](https://pi.dev/) agent SDK
+An opt-in second path embeds the [Pi](https://pi.dev/) agent SDK
 (`@earendil-works/pi-coding-agent`, pinned to 1.5.0) as a companion that
 investigates the home knowledge graph through successive tool calls; see the
 [companion architecture](../../docs/architecture/companion-harness.md) and
@@ -345,7 +357,8 @@ service:
 
 | Route | Body | Response |
 | --- | --- | --- |
-| `POST /api/assistant/workflows` | `sessionId`, `workflowId`, `inputId`, `messages` (as for turns) | SSE: `started`, then exactly one of `answer {inputId, text}`, `failed {code, residentMessage}` or `cancelled` |
+| `POST /api/assistant/workflows` | `sessionId`, `workflowId`, `inputId`, `messages`, optional `appContext`, `availableActions` | SSE: `started`, optional `session`, `side_result`, `action` and `action_cancelled` events, then exactly one terminal `answer`, `failed` or `cancelled` |
+| `POST /api/assistant/workflows/:id/actions/result` | `sessionId`, `requestId`, `result {status, message}` | `202 {status: accepted}` for the outstanding owner/request, otherwise `409 {status: conflict}` |
 | `POST /api/assistant/workflows/:id/steer` | `inputId`, `text` | `202 {status: accepted\|duplicate}` or `409 {status: not_running\|conflict}` |
 | `POST /api/assistant/workflows/:id/cancel` | `{}` | `200 {status: cancelled}` or `409 {status: not_running}` |
 
@@ -357,8 +370,7 @@ according to `GET /api/assistant/config`, which returns only
 `{mode: "workflow"}` or `{mode: "turn"}` with caching disabled. The same desktop
 image supports both without a build flag. Discovery failure is displayed and disables assistant input rather than
 silently switching modes. Reload the desktop after changing the server mode.
-Workflow mode offers no app actions. Both paths use the configured optional
-memory service with its existing consent, health, retention and deletion
+Both paths use the configured optional memory service with its existing consent, health, retention and deletion
 controls. Pi refreshes memory before model requests and provides the bounded
 `recall_memory` tool; it does not archive complete Pi transcripts.
 

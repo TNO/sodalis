@@ -19,6 +19,23 @@ describe("configured tools in companion workflows", () => {
     });
   });
 
+  it("never passes desktop action authority to notification-only sessions", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const workflows = (await createCompanionHarnessFromEnv({ COMPANION_HARNESS: "pi", LLM_PROVIDER: "mock" }))!;
+      workflows.start({
+        sessionId: "notification-1", workflowId: "notification-1", inputId: "trigger", notificationOnly: true,
+        messages: [{ role: "user", content: "Notify resident." }],
+        availableActions: [{ id: "mail.send", description: "Send", risk: "external-effect", requiresConfirmation: true,
+          inputSchema: { type: "object", properties: {} } }],
+      }, { onEvent: vi.fn() });
+      await vi.waitFor(() => expect(createSession).toHaveBeenCalledOnce());
+      const options = createSession.mock.calls[0]![0] as CompanionSessionOptions;
+      expect(options.desktopActions).toBeUndefined();
+      workflows.cancel("notification-1");
+    } finally { warn.mockRestore(); }
+  });
+
   it("makes every generic email operation available for alternate questions without classification", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {

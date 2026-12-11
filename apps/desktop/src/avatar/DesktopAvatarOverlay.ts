@@ -827,6 +827,8 @@ export const DesktopAvatarOverlay =
             ? new WorkflowConversationOrchestrator({
                 client: new ServerWorkflowClient({ baseUrl: speechApiBaseUrl }),
                 audioOutput,
+                actionRuntime: vnode.attrs.actionRuntime,
+                getAppContext: () => vnode.attrs.getAppContext?.(),
                 onChange: updateConversationView,
               })
             : new ConversationOrchestrator({

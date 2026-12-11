@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { BodyLimitError, ID_PATTERN, isRecord, MAX_MESSAGE_LENGTH, readBoundedBody, readMessages } from "../requestBody.js";
+import { BodyLimitError, ID_PATTERN, isRecord, MAX_MESSAGE_LENGTH, readAppContext, readAvailableActions, readBoundedBody, readMessages } from "../requestBody.js";
 import type { CompanionWorkflows, WorkflowEvent } from "./workflow.js";
 
 /**
@@ -45,8 +45,10 @@ export function registerWorkflowRoutes(
     const payload = await readJsonObject(context);
     if (payload instanceof Response) return payload;
     const messages = readMessages(payload.messages);
+    const availableActions = readAvailableActions(payload.availableActions);
+    const appContext = readAppContext(payload.appContext);
     const { sessionId, workflowId, inputId } = payload;
-    if (!isId(sessionId) || !isId(workflowId) || !isId(inputId) || !messages) {
+    if (!isId(sessionId) || !isId(workflowId) || !isId(inputId) || !messages || availableActions === null || appContext === null) {
       return errorResponse(context, "Workflow request is invalid.", 400);
     }
 
@@ -82,6 +84,8 @@ export function registerWorkflowRoutes(
         workflowId,
         inputId,
         messages,
+        ...(availableActions ? { availableActions } : {}),
+        ...(appContext ? { appContext } : {}),
       },
       { signal: workflowSignal, onEvent: send },
     );
@@ -125,6 +129,20 @@ export function registerWorkflowRoutes(
     if (!isId(workflowId)) return errorResponse(context, "Cancel request is invalid.", 400);
     const status = workflows.cancel(workflowId);
     return context.json({ status }, status === "cancelled" ? 200 : 409);
+  });
+
+  app.post("/api/assistant/workflows/:workflowId/actions/result", async (context) => {
+    const workflowId = context.req.param("workflowId");
+    const payload = await readJsonObject(context);
+    if (payload instanceof Response) return payload;
+    const { sessionId, requestId, result } = payload;
+    if (!isId(workflowId) || !isId(sessionId) || !isId(requestId) || !isRecord(result) ||
+        (result.status !== "completed" && result.status !== "cancelled" && result.status !== "failed" && result.status !== "uncertain") ||
+        typeof result.message !== "string" || !result.message.trim() || result.message.length > MAX_MESSAGE_LENGTH) {
+      return errorResponse(context, "Action result is invalid.", 400);
+    }
+    const status = workflows.actionResult(workflowId, sessionId, requestId, { status: result.status, message: result.message });
+    return context.json({ status }, status === "accepted" ? 202 : 409);
   });
 
   app.post("/api/assistant/workflows/:workflowId/resume", async (context) => {
