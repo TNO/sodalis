@@ -108,6 +108,31 @@ export function validateHomeSimulatorCheckout(
 }
 
 export function resolveStack(settings: Settings): StackSelection {
+  const mode = settings.SODALIS_PROVIDER_MODE?.trim().toLowerCase();
+  if (mode && mode !== "local" && mode !== "azure") {
+    throw new Error("SODALIS_PROVIDER_MODE must be local or azure.");
+  }
+  if (mode) {
+    settings = {
+      ...settings,
+      STT_PROVIDER: mode === "local" ? "parakeet-tdt" : "azure",
+      TTS_PROVIDER: mode === "local" ? "phonon" : "azure",
+      LLM_PROVIDER: mode === "local" ? "openai-compatible" : "azure",
+      WHISPER_CPP_URL: "", WHISPER_MODEL: "", WHISTLE_URL: "", PIPER_HTTP_URL: "",
+      ...(mode === "local"
+        ? {
+          AZURE_STT_URL: "", AZURE_STT_ENDPOINT: "", AZURE_STT_KEY: "",
+          AZURE_TTS_URL: "", AZURE_TTS_KEY: "", AZURE_TTS_VOICE: "",
+          AZURE_LLM_URL: "", AZURE_LLM_KEY: "", AZURE_LLM_DEPLOYMENT: "",
+          AZURE_LLM_REASONING_EFFORT: "",
+          LLM_BASE_URL: settings.LLM_BASE_URL ?? "http://host.docker.internal:11434/v1",
+          LLM_MODEL: settings.LLM_MODEL || "llama3.2:3b",
+          MEMORY_EXTRACT_PROVIDER: settings.MEMORY_EXTRACT_PROVIDER === "azure"
+            ? "openai-compatible" : settings.MEMORY_EXTRACT_PROVIDER,
+        }
+        : { PARAKEET_TDT_URL: "" }),
+    };
+  }
   const profiles: string[] = [];
   const models: string[] = [];
   const environment: Record<string, string> = {
@@ -118,6 +143,18 @@ export function resolveStack(settings: Settings): StackSelection {
     HOME_ASSISTANT_IMAGE: settings.HOME_ASSISTANT_IMAGE ||
       "ghcr.io/home-assistant/home-assistant:2026.9.4",
   };
+  if (mode) {
+    Object.assign(environment, {
+      WHISPER_CPP_URL: "", WHISTLE_URL: "", PARAKEET_TDT_URL: "", PIPER_HTTP_URL: "",
+    });
+    if (mode === "local") {
+      Object.assign(environment, {
+        AZURE_STT_ENDPOINT: "", AZURE_STT_KEY: "",
+        AZURE_TTS_URL: "", AZURE_TTS_KEY: "", AZURE_TTS_VOICE: "",
+        MEMORY_EXTRACT_PROVIDER: settings.MEMORY_EXTRACT_PROVIDER || "openai-compatible",
+      });
+    }
+  }
   validateCompanionAuditSettings(settings);
   environment.NODE_ENV = settings.NODE_ENV?.trim() || "development";
   environment.COMPANION_AUDIT = settings.COMPANION_AUDIT?.trim() || "false";

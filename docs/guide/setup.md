@@ -58,6 +58,10 @@ Phonon and Ollama,
 `COMPANION_HARNESS=pi`, and `HOME_PROVIDER=simulator`. Check the actual
 provider settings and URLs before starting; an existing `.env` may differ.
 Do not commit `.env`, tokens, downloaded models, or generated data.
+To switch all three AI providers together, optionally use
+`SODALIS_PROVIDER_MODE=local` or `azure`; the
+[provider reference](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#choose-providers)
+explains its scope and privacy limits.
 
 ```sh
 pnpm stack:config

@@ -41,6 +41,20 @@ Assistant simulator. `STT_PROVIDER` defaults to `parakeet-tdt` and
 Parakeet needs more than a 2 GB Podman VM; see the
 [local STT comparison](#try-local-whistle-or-parakeet-tdt-in-compose).
 
+For a single switch, set `SODALIS_PROVIDER_MODE=local` to select Parakeet,
+Phonon, and the OpenAI-compatible LLM, or `SODALIS_PROVIDER_MODE=azure` to
+select Azure STT, TTS, and LLM. Values are case-insensitive. These presets
+override `STT_PROVIDER`, `TTS_PROVIDER`, and `LLM_PROVIDER`; leave the mode
+blank for independent selections. The local preset ignores Azure settings,
+including Azure memory extraction, which switches to OpenAI-compatible
+extraction and requires its own local model configuration if memory is enabled.
+Azure mode requires all three Azure provider configurations. Switching modes
+does not delete credentials or change the Home Simulator requirement.
+
+The local preset is not a network firewall: configured OpenAI-compatible,
+Parakeet, and memory URLs may still point to remote services. Verify URLs
+before use, and obtain consent before sending data to a cloud provider.
+
 | Role | Local selection | External selection |
 | --- | --- | --- |
 | STT | `whisper-cpp`, `whistle`, `parakeet-tdt` (blank matching URL), or `mock` | Matching provider with `WHISPER_CPP_URL`, `WHISTLE_URL`, or `PARAKEET_TDT_URL`; `azure` with `AZURE_STT_ENDPOINT` and `AZURE_STT_KEY` (real-time, max 30 s per utterance) |
