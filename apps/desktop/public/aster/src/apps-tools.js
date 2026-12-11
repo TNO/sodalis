@@ -251,8 +251,8 @@
             w.body.append(layout);
             const save = async () => { await OS.db.set('calendarEvents', events); OS.emit('calendar-change'); render(); };
             const editEvent = async (existing = null) => {
-                const extra = OS.el('div', { class: 'event-form' }), date = OS.el('input', { type: 'date', value: existing?.date || selected, 'aria-label': 'Event date' }), time = OS.el('input', { type: 'time', value: existing?.time || '09:00', 'aria-label': 'Event time' }), notes = OS.el('textarea', { rows: 3, placeholder: 'Notes', text: existing?.notes || '', 'aria-label': 'Event notes' }), reminder = OS.el('input', { type: 'checkbox', checked: existing?.reminder || false, 'aria-label': 'Remind me in Aster' });
-                extra.append(OS.el('label', { text: 'Date' }), date, OS.el('label', { text: 'Time' }), time, notes, OS.el('label', { class: 'row' }, reminder, OS.el('span', { text: 'Remind me while Aster is open', style: 'font-size:11px' })));
+                const extra = OS.el('div', { class: 'event-form' }), date = OS.el('input', { type: 'date', value: existing?.date || selected, 'aria-label': 'Event date' }), time = OS.el('input', { type: 'time', value: existing?.time || '09:00', 'aria-label': 'Event time' }), endDate = OS.el('input', { type: 'date', value: existing?.endDate || '', 'aria-label': 'End date' }), endTime = OS.el('input', { type: 'time', value: existing?.endTime || '', 'aria-label': 'End time' }), location = OS.el('input', { value: existing?.location || '', maxlength: 500, 'aria-label': 'Location' }), participants = OS.el('input', { value: existing?.participants || '', maxlength: 500, 'aria-label': 'Participants' }), notes = OS.el('textarea', { rows: 3, placeholder: 'Notes', text: existing?.notes || '', 'aria-label': 'Event notes' }), reminder = OS.el('input', { type: 'checkbox', checked: existing?.reminder || false, 'aria-label': 'Remind me in Aster' });
+                extra.append(OS.el('label', { text: 'Date' }), date, OS.el('label', { text: 'Time' }), time, OS.el('label', { text: 'End date (optional)' }), endDate, OS.el('label', { text: 'End time (optional)' }), endTime, OS.el('label', { text: 'Location (optional)' }), location, OS.el('label', { text: 'Participants (optional; no invitations)' }), participants, notes, OS.el('label', { class: 'row' }, reminder, OS.el('span', { text: 'Remind me while Aster is open', style: 'font-size:11px' })));
                 const title = await OS.dialog({ title: existing ? 'Edit event' : 'New event', message: 'This calendar is local to Aster. It does not sync with an online account.', value: existing?.title || '', placeholder: 'Event title', extra, confirm: 'Save event' });
                 if (title === null)
                     return;
@@ -260,7 +260,11 @@
                     throw Error('Give the event a title.');
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || !time.value)
                     throw Error('Choose a valid date and time.');
-                const event = { id: existing?.id || OS.uid(), title: title.trim().slice(0, 150), date: date.value, time: time.value, notes: notes.value, reminder: reminder.checked };
+                const finalEndDate = endTime.value ? endDate.value || date.value : '';
+                if ((endDate.value && !endTime.value) || (endTime.value && finalEndDate + 'T' + endTime.value <= date.value + 'T' + time.value))
+                    throw Error('The end date and time must be after the start.');
+                const event = { ...existing, id: existing?.id || OS.uid(), title: title.trim().slice(0, 150), date: date.value, time: time.value, notes: notes.value, reminder: reminder.checked,
+                    endDate: finalEndDate || undefined, endTime: endTime.value || undefined, location: location.value, participants: participants.value };
                 if (existing)
                     events = events.map(e => e.id === existing.id ? event : e);
                 else
@@ -282,7 +286,11 @@
             const renderAgenda = () => { agenda.replaceChildren(); const date = new Date(selected + 'T12:00'); agenda.append(OS.el('div', { class: 'eyebrow', text: date.toLocaleDateString(undefined, { weekday: 'long' }) }), OS.el('h2', { text: date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }), style: 'margin:8px 0 20px' }), OS.el('button', { class: 'primary', html: OS.icon('plus', 16) + 'New event', onclick: OS.guard(() => editEvent()) })); const list = events.filter(e => e.date === selected).sort((a, b) => a.time.localeCompare(b.time)); if (!list.length)
                 agenda.append(OS.el('p', { class: 'muted', text: 'Nothing planned. A little room in your day.', style: 'font-size:12px;line-height:1.7;margin-top:25px' })); for (const event of list) {
                 const card = OS.el('div', { class: 'event-card' });
-                card.append(OS.el('strong', { text: event.title }), OS.el('small', { text: event.time + (event.reminder ? ' · Reminder on' : '') }));
+                card.append(OS.el('strong', { text: event.title }), OS.el('small', { text: event.time + (event.endTime ? ' – ' + (event.endDate && event.endDate !== event.date ? event.endDate + ' ' : '') + event.endTime : '') + (event.reminder ? ' · Reminder on' : '') }));
+                if (event.location)
+                    card.append(OS.el('p', { text: 'Location: ' + event.location, style: 'font-size:11px;white-space:pre-wrap;margin:9px 0;color:var(--muted)' }));
+                if (event.participants)
+                    card.append(OS.el('p', { text: 'With: ' + event.participants, style: 'font-size:11px;white-space:pre-wrap;margin:9px 0;color:var(--muted)' }));
                 if (event.notes)
                     card.append(OS.el('p', { text: event.notes, style: 'font-size:11px;white-space:pre-wrap;margin:9px 0;color:var(--muted)' }));
                 const actions = OS.el('div', { class: 'row' });
@@ -299,7 +307,9 @@
                 render();
             } };
             w.addEvent = async (event) => { events.push({ id: OS.uid(), ...event }); await save(); };
-            const calendarView = e => ({ id: e.id, title: e.title, date: e.date, time: e.time, notes: e.notes || '', reminder: !!e.reminder });
+            const calendarView = e => ({ id: e.id, title: e.title, date: e.date, time: e.time, notes: e.notes || '', reminder: !!e.reminder,
+                ...(e.endDate ? { endDate: e.endDate } : {}), ...(e.endTime ? { endTime: e.endTime } : {}),
+                ...(e.location !== undefined ? { location: e.location } : {}), ...(e.participants !== undefined ? { participants: e.participants } : {}) });
             const calendarRevision = async e => {
                 const bytes = new TextEncoder().encode(JSON.stringify(calendarView(e)));
                 const hash = await crypto.subtle.digest('SHA-256', bytes);

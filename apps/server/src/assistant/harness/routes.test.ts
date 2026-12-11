@@ -96,7 +96,8 @@ describe("companion workflow routes", () => {
     modelRuntime.registerNativeProvider(faux.provider);
     faux.setResponses([
       fauxAssistantMessage(fauxToolCall("calendar_read", { date: "2026-12-12" })),
-      fauxAssistantMessage(fauxToolCall("calendar_create", { title: "Bingo", date: "2026-12-12", time: "15:00" })),
+      fauxAssistantMessage(fauxToolCall("calendar_create", { title: "Bingo", date: "2026-12-12", time: "15:00",
+        endDate: "2026-12-12", endTime: "16:00", location: "Teams", participants: "Anne", notes: "Neem een pen mee" })),
       fauxAssistantMessage(fauxToolCall("calendar_update", { eventId: "event-1", eventTitle: "Bingo", revision: "a".repeat(64), time: "16:00" })),
       fauxAssistantMessage(fauxText("De agenda is bijgewerkt.")),
     ]);
@@ -108,6 +109,7 @@ describe("companion workflow routes", () => {
     const app = createAssistantApp({ workflows });
     const client = new ServerWorkflowClient({ fetch: async (input, init) => app.request(String(input), init) });
     const seen: string[] = [];
+    let created: unknown;
     for await (const event of client.start({
       ...start, messages: [{ role: "user", content: "Beheer mijn agenda." }],
       signal: new AbortController().signal,
@@ -119,10 +121,12 @@ describe("companion workflow routes", () => {
     })) {
       if (event.type === "action") {
         seen.push(event.invocation.id);
+        if (event.invocation.id === "calendar.create") created = event.invocation.arguments;
         await client.actionResult(event.workflowId, event.sessionId, event.requestId, { status: "completed", message: "OK" });
       }
     }
     expect(seen).toEqual(["calendar.read", "calendar.create", "calendar.update"]);
+    expect(created).toMatchObject({ endTime: "16:00", location: "Teams", participants: "Anne", notes: "Neem een pen mee" });
   });
 
   it("streams sanitized model context only to an explicitly opted-in workflow", async () => {
@@ -328,6 +332,22 @@ describe("companion workflow routes", () => {
     expect((await post(app, "/api/assistant/workflows/workflow-1/steer", { inputId: "input-2", text: " " })).status).toBe(400);
     expect((await post(app, "/api/assistant/workflows/workflow-1/steer", { inputId: "input-2", text: "Hallo" })).status).toBe(409);
     expect(await (await post(app, "/api/assistant/workflows/workflow-1/cancel", {})).json()).toEqual({ status: "not_running" });
+  });
+
+  it("accepts a longer conversation while retaining the request message limit", async () => {
+    const { workflows, release } = await blockedWorkflows();
+    const app = createAssistantApp({ workflows });
+    const messages = Array.from({ length: 25 }, (_, index) => ({
+      role: index % 2 === 0 ? "user" : "assistant",
+      content: `Bericht ${index}`,
+    }));
+    expect((await post(app, "/api/assistant/workflows", {
+      ...start, messages: [...messages, { role: "user", content: "Te veel" }],
+    })).status).toBe(400);
+    release();
+    const response = await post(app, "/api/assistant/workflows", { ...start, messages });
+    expect(response.status).toBe(200);
+    expect(events(await response.text()).at(-1)).toMatchObject({ type: "answer" });
   });
 
   it("accepts steering for a running workflow and answers the latest input", async () => {

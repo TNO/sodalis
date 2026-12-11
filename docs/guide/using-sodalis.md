@@ -57,6 +57,11 @@ The assistant can read, create and edit events in Aster's local Calendar.
 Confirm each creation or edit in the desktop before it takes effect. Calendar
 reads open the Calendar window. This browser-local calendar is separate from
 the Home Simulator agenda and does not synchronise with an online calendar.
+Sodalis is instructed to ask for missing appointment and email details one
+at a time; this depends on the selected language model. A calendar event can
+include its end time, location, participants and notes. "Teams" is only
+stored as a location: no meeting link or invitations are created. The
+desktop's Mock Mail is a simulation and does not send real email.
 
 To inspect a conversation, open **Gesprekslog** from the desktop app launcher
 and choose **Opname starten** before starting a new conversation. The log

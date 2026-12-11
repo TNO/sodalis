@@ -20,6 +20,10 @@ export interface CalendarEventInput {
   readonly title: string;
   readonly date: string;
   readonly time: string;
+  readonly endDate?: string;
+  readonly endTime?: string;
+  readonly location?: string;
+  readonly participants?: string;
   readonly notes: string;
   readonly reminder: boolean;
 }

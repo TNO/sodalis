@@ -68,11 +68,21 @@
                 p = OS.fs.parent(p);
             }
         }
+        const safeTasks = (Array.isArray(backup.tasks) ? backup.tasks : []).slice(0, 10000).filter(t => typeof t.title === 'string').map(t => ({ id: OS.uid(), title: t.title.slice(0, 200), done: !!t.done, priority: t.priority === 'high' ? 'high' : 'normal', due: /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : '', notes: String(t.notes || '').slice(0, 20000), addedDay: String(t.addedDay || '') }));
+        const safeEvents = (Array.isArray(backup.calendarEvents) ? backup.calendarEvents : []).slice(0, 10000).filter(e => typeof e.title === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && /^\d{2}:\d{2}$/.test(e.time)).map(e => {
+            const hasEnd = e.endDate !== undefined || e.endTime !== undefined;
+            const end = typeof e.endDate === 'string' ? new Date(e.endDate + 'T00:00:00Z') : new Date(NaN);
+            if (hasEnd && (typeof e.endDate !== 'string' || typeof e.endTime !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(e.endDate) || !Number.isFinite(end.getTime()) || end.toISOString().slice(0, 10) !== e.endDate || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(e.endTime) || e.endDate + 'T' + e.endTime <= e.date + 'T' + e.time))
+                throw Error('Backup contains an invalid calendar end date or time.');
+            for (const key of ['location', 'participants'])
+                if (e[key] !== undefined && (typeof e[key] !== 'string' || e[key].length > 500))
+                    throw Error('Backup contains invalid calendar ' + key + '.');
+            return { id: OS.uid(), title: e.title.slice(0, 150), date: e.date, time: e.time, notes: String(e.notes || '').slice(0, 20000), reminder: !!e.reminder,
+                ...(hasEnd ? { endDate: e.endDate, endTime: e.endTime } : {}), ...(e.location !== undefined ? { location: e.location } : {}), ...(e.participants !== undefined ? { participants: e.participants } : {}) };
+        });
         if (!await OS.confirm('Restore Aster backup?', `${puts.length} virtual files and folders will be merged into this workspace. Matching virtual files, tasks, and calendar events will be replaced. Your connected local folders are never touched. Export your current backup first to keep it.`, 'Restore'))
             return;
         await OS.db.batch(puts);
-        const safeTasks = (Array.isArray(backup.tasks) ? backup.tasks : []).slice(0, 10000).filter(t => typeof t.title === 'string').map(t => ({ id: OS.uid(), title: t.title.slice(0, 200), done: !!t.done, priority: t.priority === 'high' ? 'high' : 'normal', due: /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : '', notes: String(t.notes || '').slice(0, 20000), addedDay: String(t.addedDay || '') }));
-        const safeEvents = (Array.isArray(backup.calendarEvents) ? backup.calendarEvents : []).slice(0, 10000).filter(e => typeof e.title === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && /^\d{2}:\d{2}$/.test(e.time)).map(e => ({ id: OS.uid(), title: e.title.slice(0, 150), date: e.date, time: e.time, notes: String(e.notes || '').slice(0, 20000), reminder: !!e.reminder }));
         await OS.db.set('tasks', safeTasks);
         await OS.db.set('calendarEvents', safeEvents);
         await OS.appLibrary.restore(backup.customApps);

@@ -52,7 +52,7 @@ interface ActiveAction {
 }
 
 const MAX_MESSAGE_LENGTH = 12_000;
-const MAX_HISTORY_MESSAGES = 12;
+const MAX_HISTORY_MESSAGES = 24;
 let idSequence = 0;
 
 function defaultId(prefix: string): string {

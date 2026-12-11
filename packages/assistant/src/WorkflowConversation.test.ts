@@ -114,6 +114,30 @@ function contents(messages: readonly ConversationMessage[]) {
 }
 
 describe("workflow conversation", () => {
+  it("keeps all details of a multi-step appointment in subsequent workflow requests", async () => {
+    const { conversation, workflows } = setup();
+    const turns = [
+      ["Maak een afspraak voor bingo.", "Op welke dag?"],
+      ["Volgende maandag.", "Hoe laat begint het?"],
+      ["Om tien uur.", "Hoe lang duurt het?"],
+      ["Een uur.", "Waar is het?"],
+      ["In de bibliotheek.", "Met wie?"],
+      ["Met Anne.", "Nog aantekeningen?"],
+      ["Neem een pen mee.", "Ik zal de afspraak voorbereiden."],
+    ];
+    for (const [index, [question, answer]] of turns.entries()) {
+      await conversation.submitUserMessage(question!);
+      await vi.waitFor(() => expect(workflows).toHaveLength(index + 1));
+      workflows[index]!.answer(answer!);
+      await vi.waitFor(() => expect(conversation.state.assistantText).toBe(answer));
+    }
+    const last = contents(workflows.at(-1)!.request.messages);
+    expect(last).toContain("user:Maak een afspraak voor bingo.");
+    expect(last).toContain("user:Een uur.");
+    expect(last).toContain("user:In de bibliotheek.");
+    expect(last).toContain("user:Met Anne.");
+  });
+
   it("reports an isolated session while it runs and clears it when it finishes", async () => {
     const { conversation, workflows } = setup();
     await conversation.submitUserMessage("Help met de post.");
