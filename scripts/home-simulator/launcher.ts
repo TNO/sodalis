@@ -9,10 +9,10 @@ import { isLoopbackHost, localAddresses, resolveBridgeHost } from "./bridge.js";
 const repository = resolve(import.meta.dirname, "../..");
 
 /** The IPv4 gateway of a Docker or Podman network, or undefined when it cannot be read. */
-export function networkGateway(network: string): string | undefined {
+export function networkGateway(network: string, environment: NodeJS.ProcessEnv = process.env): string | undefined {
   const result = spawnSync("docker", [
     "network", "inspect", network, "--format", "{{range .IPAM.Config}}{{.Gateway}} {{end}}",
-  ], { encoding: "utf8" });
+  ], { encoding: "utf8", env: { ...process.env, ...environment } });
   if (result.status !== 0) return undefined;
   return result.stdout.trim().split(/\s+/).find((address) => isIP(address) === 4);
 }
@@ -24,11 +24,17 @@ export function networkGateway(network: string): string | undefined {
 export function resolveHomeSimulatorBridge(
   selection: HomeSimulatorSelection,
   environment: NodeJS.ProcessEnv,
-  lookupGateway: (network: string) => string | undefined = networkGateway,
+  lookupGateway: (network: string, environment: NodeJS.ProcessEnv) => string | undefined = networkGateway,
+  network: { platform: NodeJS.Platform; addresses: readonly string[] } = {
+    platform: process.platform, addresses: localAddresses(),
+  },
 ): { readonly host: string; readonly url: string } {
-  const gateway = lookupGateway(environment.EXTERNAL_NETWORK_NAME?.trim() || "sodalis");
+  if (network.platform === "darwin" && !selection.bridgeHost.trim()) {
+    return { host: "127.0.0.1", url: `http://host.docker.internal:${selection.bridgePort}` };
+  }
+  const gateway = lookupGateway(environment.EXTERNAL_NETWORK_NAME?.trim() || "sodalis", environment);
   const host = resolveBridgeHost(selection.bridgeHost, {
-    platform: process.platform, addresses: localAddresses(), gateway,
+    ...network, gateway,
   });
   if (isLoopbackHost(host)) {
     throw new Error(
