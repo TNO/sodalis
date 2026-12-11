@@ -89,7 +89,14 @@ async function main(): Promise<void> {
       cwd: root, env: environment, stdio: "inherit",
     });
     if (result.error) throw result.error;
-    if (result.status !== 0) process.exit(result.status ?? 1);
+    if (result.status !== 0) {
+      if (operation === "up" && selection.profiles.includes("phonon") && args.includes("up")) {
+        console.error(
+          `Phonon did not become ready. Check model access and run docker logs ${environment.SODALIS_SERVICE_PREFIX}-phonon.`,
+        );
+      }
+      process.exit(result.status ?? 1);
+    }
   }
   console.log(`Sodalis Compose profiles: ${selection.profiles.join(", ") || "none"}`);
   const allProfiles = ALL_LOCAL_PROFILES.flatMap((profile) => ["--profile", profile]);
@@ -104,7 +111,11 @@ async function main(): Promise<void> {
       ? createHomeSimulatorLauncher({ selection: homeSimulator, environment }) : undefined;
     await runStackLifecycle(operation, !!simulator, {
       composeDown: () => run([...allProfiles, "down", "--remove-orphans"]),
-      composeUp: () => run([...selection.profiles.flatMap((profile) => ["--profile", profile]), "up", "--build", "-d"]),
+      composeUp: () => run([
+        ...selection.profiles.flatMap((profile) => ["--profile", profile]),
+        "up", "--build", "-d",
+        ...(selection.profiles.includes("phonon") ? ["--wait", "--wait-timeout", "600"] : []),
+      ]),
       stopBridge: stopHomeSimulatorBridge,
       runSession: simulator?.runSession ?? (() => {}),
       startBridge: simulator?.startBridge ?? (() => {}),

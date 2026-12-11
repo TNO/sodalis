@@ -37,14 +37,14 @@ settings are only used with `HOME_PROVIDER=external-api`; see the
 Edit `.env` before each launch. `LLM_PROVIDER` and `HOME_PROVIDER` **must** be
 explicit. The example uses host Ollama with `llama3.2:3b` and the Home
 Assistant simulator. `STT_PROVIDER` defaults to `parakeet-tdt` and
-`TTS_PROVIDER` to `piper`, both running in Compose on CPU without a GPU.
+`TTS_PROVIDER` to `phonon`, both running in Compose on CPU without a GPU.
 Parakeet needs more than a 2 GB Podman VM; see the
 [local STT comparison](#try-local-whistle-or-parakeet-tdt-in-compose).
 
 | Role | Local selection | External selection |
 | --- | --- | --- |
 | STT | `whisper-cpp`, `whistle`, `parakeet-tdt` (blank matching URL), or `mock` | Matching provider with `WHISPER_CPP_URL`, `WHISTLE_URL`, or `PARAKEET_TDT_URL`; `azure` with `AZURE_STT_ENDPOINT` and `AZURE_STT_KEY` (real-time, max 30 s per utterance) |
-| TTS | `piper` (blank `PIPER_HTTP_URL`) or `mock` | `piper`/`piper-http` with `PIPER_HTTP_URL`; `pocket-http` with `POCKET_TTS_URL`, `POCKET_TTS_API_KEY`, and `POCKET_TTS_VOICE`; `azure` with `AZURE_TTS_URL`, `AZURE_TTS_KEY`, and `AZURE_TTS_VOICE` |
+| TTS | `phonon` (default), `piper` (blank `PIPER_HTTP_URL`), or `mock` | `piper`/`piper-http` with `PIPER_HTTP_URL`; `azure` with `AZURE_TTS_URL`, `AZURE_TTS_KEY`, and `AZURE_TTS_VOICE` |
 | LLM | `mock`, or `openai-compatible` with `LLM_MODEL` naming a local `.gguf` and blank `LLM_BASE_URL` (Compose llama.cpp) | `openai-compatible` with `LLM_BASE_URL` and `LLM_MODEL` (the example targets host Ollama); `azure` with `AZURE_LLM_URL`, `AZURE_LLM_KEY`, and `AZURE_LLM_DEPLOYMENT` |
 | Home | `simulator` with Core and its dedicated `HOME_ASSISTANT_TOKEN`; also brings up the Home Simulator and needs `HOME_SIMULATOR_ROOT` | `external-api` with `HOME_API_URL` |
 
@@ -149,7 +149,34 @@ without highlighting. If a second speech API is intentionally configured, set
 after the primary TTS API fails; it is unset by default, and Sodalis never
 silently switches to a browser or cloud voice.
 
-For the default stack, download both Piper voice files into these ignored
+### Use Phonon TTS
+
+The default uses Gradium's Dutch `phonon-40m-nl` Q8 checkpoint on CPU,
+with Eva (female) by default and Thijs (male) selectable through
+`PHONON_TTS_VOICE=Thijs`. Restart the stack to change the voice. The
+[checkpoint](https://huggingface.co/gradium/phonon-40m-nl) and its
+tokenizer and built-in voice are **CC BY-NC 4.0**, for non-commercial use;
+the separately downloaded [voice catalogue](https://huggingface.co/gradium/phonon-voices)
+is Apache-2.0 and the runtime is MIT OR Apache-2.0. Catalogue licensing does
+not remove the checkpoint's non-commercial restriction. Review the model
+terms and attribution requirements before use or distribution.
+
+The account holder must accept the gated model terms on its Hugging Face
+page, then provide an authorized read token as `HF_TOKEN` in the ignored
+`.env`. The token is passed only to the Phonon service. On `pnpm stack:up`,
+Compose pulls the pinned runtime and the service downloads the pinned
+checkpoint and catalogue on first use; the `phonon_cache` volume persists
+across ordinary restarts. The service is not published to the host or LAN.
+Startup waits for both voices; on failure use the container name printed by
+the launcher with `docker logs <container-name>` (or `podman logs`) and check
+model access, the token, network, and disk space. No model or token is
+committed. A fresh download needs network access;
+the local inference service does not send speech text to Hugging Face.
+The user must accept terms themselves; Sodalis does not do so on their behalf.
+The upstream image supports Linux ARM64 and x86-64; the exact Compose
+integration has not been benchmarked across platforms.
+
+For the optional `TTS_PROVIDER=piper` profile, download both Piper voice files into these ignored
 paths. Only download a multilingual Whisper.cpp model if you explicitly
 select `STT_PROVIDER=whisper-cpp`:
 
@@ -398,7 +425,7 @@ metrics stay in the ignored `models/` folder.
 
 #### Use Azure AI Speech (opt-in)
 
-Piper (`nl_NL-ronnie-medium`) is the default. The optional `azure` TTS
+Phonon is the default. The optional `azure` TTS
 selection calls Azure Speech **only when explicitly selected**. It sends
 assistant reply text (not microphone audio) to your own Speech or Foundry
 resource. Set these values in your ignored `.env`, then run

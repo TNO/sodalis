@@ -1,22 +1,15 @@
 import type { SpeechRequest } from "@sodalis/speech";
 import { normalizeSpeechText } from "./speechTextNormalization.js";
 import type { SpeechSynthesisEngine } from "./PiperTtsEngine.js";
+import { PCM_24000_MIME_TYPE, readPcmStream } from "./pcmStream.js";
 
-export const POCKET_TTS_PCM_MIME_TYPE =
-  "audio/pcm;rate=24000;bits=16;channels=1;endianness=little";
+export const POCKET_TTS_PCM_MIME_TYPE = PCM_24000_MIME_TYPE;
 
 export interface PocketTtsHttpEngineOptions {
   readonly serverUrl: string;
   readonly apiKey: string;
   readonly voice: string;
   readonly fetch?: typeof fetch;
-}
-
-function abortReason(signal: AbortSignal): unknown {
-  return (
-    signal.reason ??
-    new DOMException("Pocket TTS synthesis was cancelled.", "AbortError")
-  );
 }
 
 export class PocketTtsHttpEngine implements SpeechSynthesisEngine {
@@ -78,49 +71,6 @@ export class PocketTtsHttpEngine implements SpeechSynthesisEngine {
         `Pocket TTS returned HTTP ${response.status}${detail ? `: ${detail}` : "."}`,
       );
     }
-    if (!response.body) throw new Error("Pocket TTS returned no audio stream.");
-    const contentType = response.headers.get("content-type") ?? "";
-    if (!contentType.toLowerCase().startsWith("audio/pcm")) {
-      throw new Error("Pocket TTS returned an unsupported audio format.");
-    }
-
-    const reader = response.body.getReader();
-    let pendingByte: number | undefined;
-    let receivedBytes = 0;
-    const onAbort = () => {
-      reader.cancel(signal.reason).catch(() => undefined);
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    try {
-      while (true) {
-        signal.throwIfAborted();
-        const { done, value } = await reader.read();
-        signal.throwIfAborted();
-        if (done) break;
-        receivedBytes += value.byteLength;
-        const chunk = new Uint8Array(
-          value.byteLength + (pendingByte === undefined ? 0 : 1),
-        );
-        if (pendingByte !== undefined) chunk[0] = pendingByte;
-        chunk.set(value, pendingByte === undefined ? 0 : 1);
-        const alignedLength = chunk.byteLength - (chunk.byteLength % 2);
-        if (alignedLength) yield chunk.subarray(0, alignedLength);
-        pendingByte =
-          alignedLength < chunk.byteLength
-            ? chunk[chunk.byteLength - 1]
-            : undefined;
-      }
-      if (!receivedBytes) throw new Error("Pocket TTS returned empty audio.");
-      if (pendingByte !== undefined) {
-        throw new Error("Pocket TTS returned incomplete PCM audio.");
-      }
-    } catch (error) {
-      if (signal.aborted) throw abortReason(signal);
-      throw error;
-    } finally {
-      signal.removeEventListener("abort", onAbort);
-      await reader.cancel().catch(() => undefined);
-      reader.releaseLock();
-    }
+    yield* readPcmStream(response, signal, "Pocket TTS");
   }
 }

@@ -4,6 +4,10 @@ Status: complete, 2026-10-16. Measurements were taken from 2026-10-05 to
 2026-10-16. Commands to reproduce them are in
 [development-stack.md](../development-stack.md#evaluate-alternative-speech-synthesis).
 
+This is a historical evaluation; Phonon is now the configured local default.
+Phonon was not evaluated in this comparison. Its Dutch model is non-commercial;
+see [Phonon setup and licensing](../development-stack.md#use-phonon-tts).
+
 ## Summary and recommendation
 
 - **Local default: Piper `nl_NL-ronnie-medium`.** It replaces

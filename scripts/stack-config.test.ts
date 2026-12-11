@@ -98,11 +98,8 @@ describe("development stack selection", () => {
     expect(example.HOME_GRAPH_PASSWORD).toBe("");
     expect(example.HOME_SIMULATOR_ROOT).toMatch(/^\//);
     const selected = resolveStack(example);
-    expect(selected.profiles).toEqual(["parakeet-tdt", "piper", "home-simulator"]);
-    expect(selected.models).toEqual(expect.arrayContaining([
-      "models/piper/nl_NL-ronnie-medium.onnx",
-      "models/piper/nl_NL-ronnie-medium.onnx.json",
-    ]));
+    expect(selected.profiles).toEqual(["parakeet-tdt", "phonon", "home-simulator"]);
+    expect(selected.models).not.toContain("models/piper/nl_NL-ronnie-medium.onnx");
     expect(selected.environment).toMatchObject({
       COMPANION_HARNESS: "pi",
       HOME_GRAPH_URL: "",
@@ -110,10 +107,25 @@ describe("development stack selection", () => {
       HOME_SIMULATOR_BRIDGE_URL: "http://host.docker.internal:8095",
       STT_PROVIDER: "parakeet-tdt",
       PARAKEET_TDT_URL: "http://parakeet-tdt:8080",
+      TTS_PROVIDER: "phonon",
+      PHONON_TTS_VOICE: "Eva",
       LLM_PROVIDER: "openai-compatible",
       LLM_BASE_URL: "http://host.docker.internal:11434/v1",
       LLM_MODEL: "llama3.2:3b",
     });
+  });
+
+  it("defaults to Phonon with Eva and allows selecting Thijs without Piper", () => {
+    const defaults = resolveStack({ ...base, TTS_PROVIDER: "" });
+    expect(defaults.profiles).toContain("phonon");
+    expect(defaults.profiles).not.toContain("piper");
+    expect(defaults.environment).toMatchObject({
+      TTS_PROVIDER: "phonon", PHONON_TTS_URL: "http://phonon:8880", PHONON_TTS_VOICE: "Eva",
+    });
+    expect(resolveStack({ ...base, TTS_PROVIDER: "phonon", PHONON_TTS_VOICE: "Thijs" })
+      .environment.PHONON_TTS_VOICE).toBe("Thijs");
+    expect(() => resolveStack({ ...base, TTS_PROVIDER: "phonon", PHONON_TTS_VOICE: "unknown" }))
+      .toThrow("PHONON_TTS_VOICE");
   });
 
   it("still requires an explicit graph password in the example once the flag is off", () => {
