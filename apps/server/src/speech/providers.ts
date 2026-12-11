@@ -8,6 +8,7 @@ import { AzureTtsEngine } from "./AzureTtsEngine.js";
 import { AzureRealtimeSttEngine } from "./AzureRealtimeSttEngine.js";
 import type { StreamingSpeechRecognitionEngine } from "./StreamingRecognition.js";
 import { PocketTtsHttpEngine } from "./PocketTtsHttpEngine.js";
+import { PhononTtsHttpEngine } from "./PhononTtsHttpEngine.js";
 
 export interface SpeechProviderSettings {
   readonly STT_PROVIDER?: string;
@@ -26,6 +27,8 @@ export interface SpeechProviderSettings {
   readonly POCKET_TTS_URL?: string;
   readonly POCKET_TTS_API_KEY?: string;
   readonly POCKET_TTS_VOICE?: string;
+  readonly PHONON_TTS_URL?: string;
+  readonly PHONON_TTS_VOICE?: string;
 }
 
 function required(value: string | undefined, name: string): string {
@@ -70,7 +73,12 @@ export function createSpeechProviders(settings: SpeechProviderSettings): {
     }
   })();
   const tts: SpeechSynthesisEngine = (() => {
-    switch (settings.TTS_PROVIDER ?? "piper") {
+    switch (settings.TTS_PROVIDER ?? "phonon") {
+      case "phonon":
+        return new PhononTtsHttpEngine({
+          serverUrl: settings.PHONON_TTS_URL?.trim() || "http://127.0.0.1:8880",
+          voice: settings.PHONON_TTS_VOICE?.trim() || "Eva",
+        });
       case "piper":
         return new PiperTtsEngine({
           executable: settings.PIPER_EXECUTABLE ?? "piper",

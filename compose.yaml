@@ -37,7 +37,9 @@ services:
       PARAKEET_TDT_URL: ${PARAKEET_TDT_URL:-}
       AZURE_STT_ENDPOINT: ${AZURE_STT_ENDPOINT:-}
       AZURE_STT_KEY: ${AZURE_STT_KEY:-}
-      TTS_PROVIDER: ${TTS_PROVIDER:-piper-http}
+      TTS_PROVIDER: ${TTS_PROVIDER:-phonon}
+      PHONON_TTS_URL: ${PHONON_TTS_URL:-http://phonon:8880}
+      PHONON_TTS_VOICE: ${PHONON_TTS_VOICE:-Eva}
       PIPER_HTTP_URL: ${PIPER_HTTP_URL:-}
       AZURE_TTS_URL: ${AZURE_TTS_URL:-}
       AZURE_TTS_KEY: ${AZURE_TTS_KEY:-}
@@ -172,6 +174,26 @@ services:
     volumes:
       - ./models/piper:/models:ro
 
+  phonon:
+    container_name: ${SODALIS_SERVICE_PREFIX:-sodalis-dev}-phonon
+    profiles: ["phonon"]
+    image: ghcr.io/gradium-ai/ptts-openai-server:0.8.4
+    environment:
+      PTTS_MODEL: hf://gradium/phonon-40m-nl@327dae12de9b8e6669f9a78ef0df08f13dc55b1d
+      PTTS_VOICE_CATALOG: hf://gradium/phonon-voices@bedb08b99d9e5470eb17fc0005b0049c7e54f748
+      PTTS_LANG: nl
+      PTTS_QUANT: q8
+      PTTS_MAX_CONCURRENT_REQUESTS: "2"
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - phonon_cache:/home/phonon/.cache/huggingface
+    healthcheck:
+      test: ["CMD-SHELL", "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/8880; printf \"GET /v1/audio/voices HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3; data=$$(cat <&3); [[ \"$$data\" == *\\\"Eva\\\"* && \"$$data\" == *\\\"Thijs\\\"* ]]'"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
   fish-speech:
     container_name: ${SODALIS_SERVICE_PREFIX:-sodalis-dev}-fish-speech-1.5
     profiles: ["fish-speech-eval"]
@@ -196,6 +218,7 @@ services:
 volumes:
   homeassistant_data:
   memory_data:
+  phonon_cache:
 
 networks:
   graph:

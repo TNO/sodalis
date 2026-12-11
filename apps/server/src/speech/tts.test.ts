@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createSpeechApp } from "./app.js";
 import type { SpeechRecognitionEngine } from "./WhisperCppHttpEngine.js";
 import type { SpeechSynthesisEngine } from "./PiperTtsEngine.js";
+import { PhononTtsHttpEngine } from "./PhononTtsHttpEngine.js";
 
 const request = {
   sessionId: "turn-1",
@@ -16,6 +17,29 @@ const sttEngine: SpeechRecognitionEngine = {
 };
 
 describe("speech synthesis API", () => {
+  it.each(["Eva", "Thijs"])("routes speech through Phonon with the selected %s voice", async (voice) => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array([1, 2]), {
+      headers: { "content-type": "audio/pcm" },
+    }));
+    const app = createSpeechApp(sttEngine, {
+      ttsEngine: new PhononTtsHttpEngine({ serverUrl: "http://phonon:8880", voice, fetch: fetcher }),
+    });
+    const { voice: _piperVoice, ...body } = request;
+    const response = await app.request("/api/speech/tts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type"))
+      .toBe("audio/pcm;rate=24000;bits=16;channels=1;endianness=little");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1, 2]));
+    expect(fetcher).toHaveBeenCalledWith(
+      "http://phonon:8880/v1/audio/speech",
+      expect.objectContaining({ body: expect.stringContaining(`"voice":"${voice}"`) }),
+    );
+  });
+
   it.each([true, false])("validates pacing, preserves sentence boundaries and reports native rate support %s", async (supportsRate) => {
     const synthesize = vi.fn<SpeechSynthesisEngine["synthesize"]>(async function* () { yield new Uint8Array([1, 0]); });
     const app = createSpeechApp(sttEngine, {

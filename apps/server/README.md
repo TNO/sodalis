@@ -80,7 +80,7 @@ it. These measurements are specific to synthetic samples and that machine.
 
 ## Text-to-speech
 
-The streamed TTS endpoint uses the Piper CLI and the male Netherlands-Dutch
+The optional Piper CLI uses the male Netherlands-Dutch
 `nl_NL-ronnie-medium` voice. It was chosen in the
 [Dutch TTS evaluation](../../docs/evaluations/tts-providers.md) and replaces
 the earlier `nl_BE-nathalie-medium`. Install Piper separately, then download
@@ -108,8 +108,12 @@ other choices are `whisper-cpp` (`WHISPER_CPP_URL`), `whistle`
 (`WHISTLE_URL`), and opt-in cloud `azure` (`AZURE_STT_ENDPOINT`,
 `AZURE_STT_KEY`; Azure Speech real-time recognition, never selected
 implicitly; requires `ffmpeg` on `PATH` when run natively).
-`TTS_PROVIDER` defaults to `piper` (requires `PIPER_MODEL_PATH` and the
-matching `.onnx.json`). The speech service fails startup for missing settings
+`TTS_PROVIDER` defaults to `phonon`, which uses `PHONON_TTS_URL` (default
+`http://127.0.0.1:8880`) and `PHONON_TTS_VOICE` (`Eva` by default, or
+`Thijs`). Its local runtime and gated non-commercial Dutch model are set up
+by the [Compose launcher](../../docs/development-stack.md#use-phonon-tts).
+For `piper`, set `PIPER_MODEL_PATH` and the matching `.onnx.json`.
+The speech service fails startup for missing settings
 or unknown provider IDs rather than falling back. Either role can instead
 select `mock`, a deterministic fixture with no engine dependencies.
 TTS text is split sentence-first into chunks before synthesis, with long

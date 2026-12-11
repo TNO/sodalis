@@ -27,7 +27,7 @@ export interface HomeSimulatorSelection {
 type Settings = Readonly<Record<string, string | undefined>>;
 
 export const ALL_LOCAL_PROFILES = [
-  "whisper", "whistle", "parakeet-tdt", "piper", "fish-speech-eval",
+  "whisper", "whistle", "parakeet-tdt", "piper", "phonon", "fish-speech-eval",
   "llm", "home-simulator", "home-api",
 ] as const;
 
@@ -212,13 +212,24 @@ export function resolveStack(settings: Settings): StackSelection {
     environment.STT_PROVIDER = stt;
   } else throw new Error(`Unsupported STT_PROVIDER "${stt}".`);
 
-  const tts = settings.TTS_PROVIDER || "piper";
+  const tts = settings.TTS_PROVIDER || "phonon";
   for (const name of ["AZURE_TTS_URL", "AZURE_TTS_KEY", "AZURE_TTS_VOICE"] as const) {
     if (tts !== "azure" && settings[name]) {
       throw new Error(`${name} requires TTS_PROVIDER=azure.`);
     }
   }
-  if (tts === "piper") {
+  if (tts === "phonon") {
+    if (settings.PIPER_HTTP_URL) throw new Error("PIPER_HTTP_URL requires a Piper TTS provider.");
+    const voice = settings.PHONON_TTS_VOICE?.trim() || "Eva";
+    if (voice !== "Eva" && voice !== "Thijs") {
+      throw new Error("PHONON_TTS_VOICE must be Eva or Thijs.");
+    }
+    environment.TTS_PROVIDER = "phonon";
+    environment.PHONON_TTS_URL = "http://phonon:8880";
+    environment.PHONON_TTS_VOICE = voice;
+    environment.HF_TOKEN = settings.HF_TOKEN || "";
+    profiles.push("phonon");
+  } else if (tts === "piper") {
     environment.TTS_PROVIDER = "piper-http";
     environment.PIPER_HTTP_URL = settings.PIPER_HTTP_URL
       ? endpoint(settings.PIPER_HTTP_URL, "PIPER_HTTP_URL", true)

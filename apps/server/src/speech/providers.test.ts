@@ -3,6 +3,17 @@ import { createSpeechProviders } from "./providers.js";
 import { isStreamingEngine } from "./StreamingRecognition.js";
 
 describe("speech provider selection", () => {
+  it("defaults to Phonon Eva and selects the configured male voice", () => {
+    expect(createSpeechProviders({ STT_PROVIDER: "mock" }).tts).toMatchObject({
+      voiceId: "Eva", sampleRate: 24_000,
+    });
+    expect(createSpeechProviders({
+      STT_PROVIDER: "mock", TTS_PROVIDER: "phonon", PHONON_TTS_VOICE: "Thijs",
+    }).tts.voiceId).toBe("Thijs");
+    expect(() => createSpeechProviders({
+      STT_PROVIDER: "mock", TTS_PROVIDER: "phonon", PHONON_TTS_VOICE: "unknown",
+    })).toThrow("voice");
+  });
   it("selects STT and TTS independently and provides deterministic mocks", async () => {
     const { stt, tts } = createSpeechProviders({
       STT_PROVIDER: "mock",

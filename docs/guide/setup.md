@@ -16,19 +16,26 @@ already complete. The stack is for development, not public deployment.
   selected models and containers. The documented Podman macOS setup used an
   8 GB VM; hardware needs vary.
 
-The default STT image and the Piper voice are downloaded separately; model
-weights are not included in the repository. See the
+The default STT and TTS images and Phonon weights are downloaded on first
+startup; model weights are not included in the repository. The Dutch Phonon
+model is **CC BY-NC 4.0**, restricted to non-commercial use. Its gated
+download requires the account holder to accept its terms and supply a
+Hugging Face read token. See the
 [prerequisites and providers reference](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#prerequisites)
 for Docker/Podman and platform-specific networking details.
 
 ## Prepare local providers
 
-From the Sodalis checkout, download the default Piper voice and metadata:
+Accept the terms on [Gradium's Dutch model page](https://huggingface.co/gradium/phonon-40m-nl)
+using your own Hugging Face account, and create a read token with access to
+that model. Put the token in the ignored `.env` as `HF_TOKEN` during
+configuration below. Sodalis does not accept the terms on your behalf.
+The first stack launch downloads and caches the model and voices. Set
+`PHONON_TTS_VOICE=Thijs` for the male voice; the default is Eva.
+
+Prepare Ollama separately:
 
 ```sh
-mkdir -p models/piper
-curl -fL https://huggingface.co/rhasspy/piper-voices/resolve/main/nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium.onnx -o models/piper/nl_NL-ronnie-medium.onnx
-curl -fL https://huggingface.co/rhasspy/piper-voices/resolve/main/nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium.onnx.json -o models/piper/nl_NL-ronnie-medium.onnx.json
 ollama pull llama3.2:3b
 ```
 
@@ -46,7 +53,8 @@ if [ ! -e .env ]; then cp .env.example .env; fi
 
 The second command leaves an existing `.env` unchanged. Edit the ignored
 `.env` and set `HOME_SIMULATOR_ROOT` to the absolute path of the prepared
-checkout. The example selects local Parakeet, Piper and Ollama,
+checkout, and set `HF_TOKEN` for Phonon. The example selects local Parakeet,
+Phonon and Ollama,
 `COMPANION_HARNESS=pi`, and `HOME_PROVIDER=simulator`. Check the actual
 provider settings and URLs before starting; an existing `.env` may differ.
 Do not commit `.env`, tokens, downloaded models, or generated data.
