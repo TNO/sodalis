@@ -25,6 +25,53 @@ const flagOff = {
 };
 
 describe("development stack selection", () => {
+  it("switches between local and Azure providers without forwarding inactive settings", () => {
+    const shared = {
+      ...base,
+      STT_PROVIDER: "azure",
+      TTS_PROVIDER: "azure",
+      LLM_PROVIDER: "azure",
+      LLM_BASE_URL: "http://host.docker.internal:8000/v1",
+      LLM_MODEL: "local-model",
+      AZURE_STT_ENDPOINT: "https://example.cognitiveservices.azure.com/",
+      AZURE_STT_KEY: "stt-secret",
+      AZURE_TTS_URL: "https://example.cognitiveservices.azure.com/",
+      AZURE_TTS_KEY: "tts-secret",
+      AZURE_TTS_VOICE: "nl-NL-ColetteNeural",
+      AZURE_LLM_URL: "https://example.openai.azure.com/openai/v1",
+      AZURE_LLM_KEY: "llm-secret",
+      AZURE_LLM_DEPLOYMENT: "deployment",
+      MEMORY_EXTRACT_PROVIDER: "azure",
+      WHISPER_CPP_URL: "http://whisper.test",
+      PIPER_HTTP_URL: "http://piper.test",
+    };
+    const local = resolveStack({ ...shared, SODALIS_PROVIDER_MODE: "LOCAL" });
+    expect(local.profiles).toEqual(["parakeet-tdt", "phonon", "home-simulator"]);
+    expect(local.environment).toMatchObject({
+      STT_PROVIDER: "parakeet-tdt", TTS_PROVIDER: "phonon",
+      LLM_PROVIDER: "openai-compatible", LLM_MODEL: "local-model",
+      LLM_BASE_URL: "http://host.docker.internal:8000/v1",
+      MEMORY_EXTRACT_PROVIDER: "openai-compatible",
+      AZURE_STT_ENDPOINT: "", AZURE_STT_KEY: "",
+      AZURE_TTS_URL: "", AZURE_TTS_KEY: "", AZURE_TTS_VOICE: "",
+      AZURE_LLM_URL: "", AZURE_LLM_KEY: "", AZURE_LLM_DEPLOYMENT: "",
+      WHISPER_CPP_URL: "", PIPER_HTTP_URL: "",
+    });
+
+    const azure = resolveStack({ ...shared, SODALIS_PROVIDER_MODE: "azure" });
+    expect(azure.profiles).toEqual(["home-simulator"]);
+    expect(azure.environment).toMatchObject({
+      STT_PROVIDER: "azure", TTS_PROVIDER: "azure", LLM_PROVIDER: "azure",
+      AZURE_STT_KEY: "stt-secret", AZURE_TTS_KEY: "tts-secret", AZURE_LLM_KEY: "llm-secret",
+      WHISPER_CPP_URL: "", PIPER_HTTP_URL: "",
+      LLM_BASE_URL: "", LLM_MODEL: "",
+    });
+    expect(() => resolveStack({ ...shared, SODALIS_PROVIDER_MODE: "azure", AZURE_TTS_KEY: "" }))
+      .toThrow("AZURE_TTS_KEY");
+    expect(() => resolveStack({ ...base, SODALIS_PROVIDER_MODE: "typo" }))
+      .toThrow("SODALIS_PROVIDER_MODE");
+  });
+
   it("maps explicit companion data settings to the AI container without copying its source", () => {
     const selected = resolveStack({
       ...flagOff, COMPANION_HARNESS: "pi",
