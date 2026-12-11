@@ -110,6 +110,55 @@ describe("configured tools in companion workflows", () => {
     } finally { await bridge.close(); }
   });
 
+  it("starts a workflow with a large simulated household while retaining resident facts", async () => {
+    const bridge = await fakeHomeSimulator();
+    const prefix = "https://example.test/synthetic/home/ontology/";
+    const entities = Array.from({ length: 133 }, (_, index) => ({
+      uri: `${prefix}entity-${index}`, name: `Synthetic entity ${index}`,
+      types: [`${prefix}${index === 0 ? "Person" : "Sensor"}`],
+    }));
+    bridge.replies.set("/tools/get_context", {
+      body: {},
+      respond: ({ entity_uri, offset }) => {
+        if (typeof entity_uri === "string") {
+          return {
+            entity: entity_uri,
+            properties: Array.from({ length: 10 }, (_, index) => ({
+              predicate: `${prefix}property-${index}`,
+              kind: index % 2 ? "literal" : "iri",
+              value: index % 2 ? `Synthetic resident fact ${index}` : `${prefix}entity-${index}`,
+            })),
+            has_more: false,
+          };
+        }
+        const start = typeof offset === "number" ? offset : 0;
+        const page = entities.slice(start, start + 50);
+        const has_more = start + page.length < entities.length;
+        return { entities: page, has_more, ...(has_more ? { next_offset: start + page.length } : {}) };
+      },
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const workflows = (await createCompanionHarnessFromEnv({
+        COMPANION_HARNESS: "pi", LLM_PROVIDER: "openai-compatible",
+        LLM_BASE_URL: "http://127.0.0.1:1/v1", LLM_MODEL: "local-fixture",
+        HOME_SIMULATOR_BRIDGE_URL: bridge.url,
+      }))!;
+      workflows.start({
+        sessionId: "large-household", workflowId: "large-household", inputId: "input",
+        messages: [{ role: "user", content: "Hello" }],
+      }, { onEvent: vi.fn() });
+      await vi.waitFor(() => expect(createSession).toHaveBeenCalledOnce());
+      const options = createSession.mock.calls[0]![0] as CompanionSessionOptions;
+      expect(options.appendSystemPrompt?.join("\n")).toContain("Synthetic resident fact 9");
+      expect(options.appendSystemPrompt?.join("\n")).toContain(`${prefix}entity-0`);
+      workflows.cancel("large-household");
+    } finally {
+      error.mockRestore();
+      await bridge.close();
+    }
+  });
+
   it("keeps email separately opt-in and does not initialize Home Simulator with the harness off", async () => {
     const bridge = await fakeHomeSimulator();
     try {

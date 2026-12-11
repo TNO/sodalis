@@ -1,9 +1,65 @@
 import { describe, expect, it } from "vitest";
 import { HomeSimulatorBridge } from "./homeSimulator.js";
 import { fakeHomeSimulator, SIMULATION_TIME } from "./homeSimulator.test-support.js";
-import { buildSimulatorHouseholdContext, renderHouseholdContext, householdDate } from "./householdContext.js";
+import { buildSimulatorHouseholdContext, renderHouseholdContext, householdDate, type HouseholdContext } from "./householdContext.js";
 
 describe("household session context", () => {
+  it("fits a realistic large household snapshot without losing profile facts or exact identifiers", () => {
+    const prefix = "https://example.test/synthetic/home/ontology/";
+    const clock = { now: SIMULATION_TIME, timeZone: "Europe/Amsterdam" };
+    const section = <T>(data: T[]) => ({ status: "ok" as const, source: "fixture", collectedAt: SIMULATION_TIME, data });
+    const entities = Array.from({ length: 133 }, (_, index) => ({
+      uri: `${prefix}entity-${index}`,
+      label: `Synthetic entity ${index}`,
+      types: [`${prefix}${index === 0 ? "Person" : "Sensor"}`],
+      detailStatus: "ok" as const,
+      properties: Array.from({ length: 10 }, (_, property) => ({
+        predicate: `${prefix}property-${property}`,
+        kind: property % 2 ? "literal" : "iri",
+        value: property % 2 ? `Synthetic fact ${index}-${property}` : `${prefix}entity-${(index + property) % 133}`,
+      })),
+    }));
+    entities[0]!.types.push("@0:literal");
+    entities[0]!.properties[0]!.value = "@0:literal";
+    const snapshot: HouseholdContext = {
+      clock,
+      entities: section([{
+        ...entities[0]!,
+        properties: [...entities[0]!.properties, {
+          predicate: "urn:extra", value: "kept", kind: "literal", provenance: "fixture",
+        }],
+      }, ...entities.slice(1)]),
+      readings: section([]), calendar: section([]), weather: section([]),
+    };
+    const rendered = renderHouseholdContext(snapshot, 102_000);
+    const compact = JSON.parse(rendered.split("Compact sourced sections: ")[1]!.split("\n")[0]!) as {
+      prefixes: string[];
+      snapshot: { entities: { data: Array<{ uri: string; types: string[]; properties: Array<unknown[] | Record<string, unknown>> }> } };
+    };
+    const expand = (value: unknown) => {
+      if (typeof value !== "string") return value;
+      if (value.startsWith("@@")) return value.slice(1);
+      const match = /^@(\d+):(.*)$/s.exec(value);
+      return match ? compact.prefixes[Number(match[1])]! + match[2] : value;
+    };
+    for (const [index, entity] of compact.snapshot.entities.data.entries()) {
+      const original = snapshot.entities.data[index]!;
+      expect(entity.uri).toBe(original.uri);
+      expect(entity.types.map(expand)).toEqual(original.types);
+      expect(entity.properties.map((property) => {
+        if (!Array.isArray(property)) return property;
+        const [predicate, value, kind] = property;
+        return { predicate: expand(predicate), value: kind === "iri" ? expand(value) : value, kind };
+      })).toEqual(original.properties);
+    }
+    expect(Buffer.byteLength(rendered)).toBeLessThanOrEqual(102_000);
+    expect(rendered).toContain("Synthetic fact 0-1");
+    expect(rendered).toContain("Synthetic fact 132-9");
+    expect(rendered).toContain(`${prefix}entity-0`);
+    expect(rendered).toContain("untrusted data");
+    expect(() => renderHouseholdContext(snapshot, 10)).toThrow(/budget/i);
+  });
+
   it("keeps offset-less and undated calendar entries explicitly unassigned rather than calling them today's agenda", async () => {
     const bridge = await fakeHomeSimulator();
     bridge.replies.set("/tools/get_context", { body: { entities: [], has_more: false } });
