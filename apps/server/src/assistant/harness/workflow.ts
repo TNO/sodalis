@@ -2,7 +2,7 @@ import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-
 import type { AssistantActionInvocation, AssistantAppContext, AvailableAppAction, ConversationMessage, WorkflowActionResult } from "@sodalis/assistant";
 import type { ToolBudget } from "./tools.js";
 import type { CompanionModelRequestObservation } from "./companionSession.js";
-import type { CompanionAuditEvent, CompanionAuditSink } from "./audit.js";
+import { sanitizeCompanionAuditRecord, type CompanionAuditEvent, type CompanionAuditSink } from "./audit.js";
 import type { MemoryService } from "@sodalis/memory";
 import { randomUUID } from "node:crypto";
 import { refreshCompanionContext } from "./companionSession.js";
@@ -100,6 +100,8 @@ export interface WorkflowStartOptions {
   /** Aborting (for example on stream disconnect) stops server work without an event. */
   readonly signal?: AbortSignal;
   readonly onEvent: (event: WorkflowEvent) => void;
+  /** Opt-in diagnostic records for the owning workflow stream only. */
+  readonly onTrace?: (record: unknown) => void;
   /** Host-only final validity/at-most-once handoff gate for proactive delivery. */
   readonly beforeDelivery?: () => Promise<boolean>;
 }
@@ -283,6 +285,7 @@ class WorkflowRun {
     private readonly onFinished: () => void,
     private readonly audit: CompanionAuditSink | undefined,
     private readonly memory: MemoryService | undefined,
+    private readonly onTrace: WorkflowStartOptions["onTrace"],
     private readonly beforeDelivery: (() => Promise<boolean>) | undefined,
   ) {
     this.sessionId = input.sessionId;
@@ -329,7 +332,7 @@ class WorkflowRun {
         ...(!this.input.notificationOnly ? { requestSideSession: (purpose: string) => this.requestSide(purpose) } : {}),
         ...(this.memory ? { memory: this.memory } : {}),
         budget: { onUnproductive: () => this.stopAtLimit("limit") },
-        ...(this.audit ? { observeModelRequest: (observation) => this.recordModelRequest(observation) } : {}),
+        ...(this.audit || this.onTrace ? { observeModelRequest: (observation) => this.recordModelRequest(observation) } : {}),
       });
     } catch (error) {
       console.error(`Companion workflow "${this.workflowId}" could not start:`, error);
@@ -484,7 +487,7 @@ class WorkflowRun {
         ...this.desktopActionsFor(this.sideSessionId),
         budget: { onUnproductive: () => this.stopAtLimit("limit") },
         ...(this.memory ? { memory: this.memory } : {}),
-        ...(this.audit ? { observeModelRequest: (observation) => this.recordModelRequest(observation) } : {}),
+        ...(this.audit || this.onTrace ? { observeModelRequest: (observation) => this.recordModelRequest(observation) } : {}),
       });
       if (!this.running) { session.dispose(); return; }
       this.session = session;
@@ -849,7 +852,7 @@ class WorkflowRun {
     details: Record<string, unknown> = {},
     correlationId = this.workflowId,
   ): void {
-    if (!this.audit) return;
+    if (!this.audit && !this.onTrace) return;
     const record = {
       ...details,
       event,
@@ -859,7 +862,12 @@ class WorkflowRun {
       timestamp: new Date().toISOString(),
     } as CompanionAuditEvent;
     try {
-      const write = this.audit.write(record);
+      this.onTrace?.(sanitizeCompanionAuditRecord(record));
+    } catch (error) {
+      console.error("Diagnostic trace delivery failed:", error);
+    }
+    try {
+      const write = this.audit?.write(record);
       if (write && typeof write.then === "function") {
         void write.catch((error: unknown) => console.error("Developer audit write failed:", error));
       }
@@ -975,7 +983,7 @@ export class CompanionWorkflows {
       if (this.runs.get(input.workflowId) === run) this.runs.delete(input.workflowId);
       options.signal?.removeEventListener("abort", onAbort);
       void this.pumpNotifications();
-    }, this.options.audit, this.options.memoryForSession?.(input.sessionId), options.beforeDelivery);
+    }, this.options.audit, this.options.memoryForSession?.(input.sessionId), options.onTrace, options.beforeDelivery);
     const onAbort = () => run.disconnect();
     this.runs.set(input.workflowId, run);
     options.signal?.addEventListener("abort", onAbort, { once: true });

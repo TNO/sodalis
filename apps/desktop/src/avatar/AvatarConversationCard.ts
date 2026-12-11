@@ -22,6 +22,7 @@ interface AvatarConversationCardAttrs {
   speechOutputActive?: boolean;
   speechPlaying?: boolean;
   conversationState?: ConversationState;
+  sideSessionActive?: boolean;
   conversationError?: string;
   assistantReady?: boolean;
   pendingConfirmation?: PendingActionConfirmation;
@@ -216,6 +217,8 @@ export const AvatarConversationCard =
               ? `Fout bij spraakweergave: ${vnode.attrs.speechOutputError}`
             : vnode.attrs.conversationState === "awaiting-confirmation"
               ? "Een actie in een app vereist je bevestiging."
+            : vnode.attrs.sideSessionActive
+              ? "Een nieuwe sessie is gestart voor je andere taak."
             : vnode.attrs.conversationState === "thinking"
               ? "Sodalis denkt na."
               : vnode.attrs.conversationState === "transcribing"

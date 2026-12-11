@@ -91,6 +91,18 @@ describe("positionAvatarConversationCard", () => {
   });
 
   describe("AvatarConversationCard transcript", () => {
+    it("announces a new side session while it is active", () => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const attrs = { conversationState: "thinking" as const, onClose: () => undefined };
+      m.render(host, m(AvatarConversationCard, { ...attrs, sideSessionActive: true }));
+      expect(host.querySelector('[role="status"]')?.textContent).toContain("Een nieuwe sessie is gestart");
+      m.render(host, m(AvatarConversationCard, { ...attrs, sideSessionActive: false }));
+      expect(host.querySelector('[role="status"]')?.textContent).toBe("Sodalis denkt na.");
+      m.render(host, []);
+      host.remove();
+    });
+
     it("styles subtitles and preserves response access when they are disabled", () => {
       const host = document.createElement("div");
       document.body.append(host);

@@ -3,7 +3,7 @@
 ## Integration
 
 Sodalis keeps the pinned Aster browser desktop in
-`apps/desktop/public/aster/`, with one documented compatibility patch. Vite
+`apps/desktop/public/aster/`, with [documented local compatibility patches](../adr/0001-aster-integration.md). Vite
 serves it at `/aster/`, while the Sodalis
 Mithril application owns the outer page and the assistant/avatar host region.
 This keeps the initial shell useful without forking Aster internals.
@@ -18,6 +18,16 @@ The Aster frame is same-origin so the adapter can call this narrow runtime
 surface. Aster's own sandbox for imported HTML and web applications remains
 unchanged; this does not grant those apps assistant access. Future semantic
 integration belongs to the trusted-app SDK, not DOM inspection.
+
+The adapter exposes explicit Calendar list/create/update capabilities through
+the patched singleton window. Creation and editing require user confirmation;
+edits also require the revision returned by a read. Calendar data stays in
+Aster's browser storage and is separate from the Home Simulator's read-only
+agenda. Reading opens the Calendar window.
+
+The optional Gesprekslog is a Sodalis-owned Aster app, excluded from the
+assistant's app catalogue. Its in-memory trace is scoped to the requesting
+workflow and is not an assistant capability.
 
 ## Aster module map
 

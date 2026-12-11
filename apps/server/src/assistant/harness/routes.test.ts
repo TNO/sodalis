@@ -88,6 +88,74 @@ async function blockedWorkflows(auditEvents?: CompanionAuditEvent[]) {
 }
 
 describe("companion workflow routes", () => {
+  it("dispatches native calendar tools through the owning desktop action channel", async () => {
+    const faux = fauxProvider();
+    const modelRuntime = await ModelRuntime.create({
+      credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false, allowModelNetwork: false,
+    });
+    modelRuntime.registerNativeProvider(faux.provider);
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("calendar_read", { date: "2026-12-12" })),
+      fauxAssistantMessage(fauxToolCall("calendar_create", { title: "Bingo", date: "2026-12-12", time: "15:00" })),
+      fauxAssistantMessage(fauxToolCall("calendar_update", { eventId: "event-1", eventTitle: "Bingo", revision: "a".repeat(64), time: "16:00" })),
+      fauxAssistantMessage(fauxText("De agenda is bijgewerkt.")),
+    ]);
+    const workflows = new CompanionWorkflows({
+      createSession: ({ history, desktopActions }) => createCompanionSession({
+        model: { modelRuntime, model: faux.getModel(), thinkingLevel: "off" }, history, tools: [], desktopActions,
+      }),
+    });
+    const app = createAssistantApp({ workflows });
+    const client = new ServerWorkflowClient({ fetch: async (input, init) => app.request(String(input), init) });
+    const seen: string[] = [];
+    for await (const event of client.start({
+      ...start, messages: [{ role: "user", content: "Beheer mijn agenda." }],
+      signal: new AbortController().signal,
+      availableActions: ["calendar.read", "calendar.create", "calendar.update"].map((id) => ({
+        id, description: id, risk: id === "calendar.read" ? "read" as const : "external-effect" as const,
+        requiresConfirmation: id !== "calendar.read",
+        inputSchema: { type: "object" as const, properties: {} },
+      })),
+    })) {
+      if (event.type === "action") {
+        seen.push(event.invocation.id);
+        await client.actionResult(event.workflowId, event.sessionId, event.requestId, { status: "completed", message: "OK" });
+      }
+    }
+    expect(seen).toEqual(["calendar.read", "calendar.create", "calendar.update"]);
+  });
+
+  it("streams sanitized model context only to an explicitly opted-in workflow", async () => {
+    const faux = fauxProvider();
+    const modelRuntime = await ModelRuntime.create({
+      credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false, allowModelNetwork: false,
+    });
+    modelRuntime.registerNativeProvider(faux.provider);
+    faux.setResponses([fauxAssistantMessage(fauxText("Hallo.")), fauxAssistantMessage(fauxText("Tot ziens."))]);
+    const workflows = new CompanionWorkflows({
+      createSession: ({ history, observeModelRequest }) => createCompanionSession({
+        model: { modelRuntime, model: faux.getModel(), thinkingLevel: "off" },
+        history, tools: [], observeModelRequest, appendSystemPrompt: ["password=secret-example"],
+      }),
+    });
+    const app = createAssistantApp({ workflows });
+    const captured: Readonly<Record<string, unknown>>[] = [];
+    const client = new ServerWorkflowClient({
+      fetch: async (input, init) => app.request(String(input), init),
+      trace: { capture: () => (record) => captured.push(record) },
+    });
+    const result = [];
+    for await (const event of client.start({ ...start, messages: [{ role: "user", content: start.messages[0]!.content }],
+      signal: new AbortController().signal })) result.push(event.type);
+    expect(result).toEqual(["started", "answer"]);
+    const modelRequest = captured.find((record) => record.event === "model.request.context");
+    expect(modelRequest?.effectiveSystemPrompt).toContain("password=[REDACTED]");
+    expect(JSON.stringify(modelRequest)).toContain("Hoe warm is het in de slaapkamer?");
+    expect(JSON.stringify(captured)).not.toContain("secret-example");
+    const response = await post(app, "/api/assistant/workflows", { ...start, workflowId: "workflow-2" });
+    expect(await response.text()).not.toContain("event: trace");
+  });
+
   it("waits for the owning desktop's action result before continuing the real Pi tool loop", async () => {
     const faux = fauxProvider();
     const modelRuntime = await ModelRuntime.create({

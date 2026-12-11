@@ -5,7 +5,7 @@ import {
   type AppActionInputSchema,
   type AssistantActionRuntime,
 } from "@sodalis/assistant";
-import type { DesktopHost } from "@sodalis/desktop-host";
+import type { CalendarEventInput, DesktopCalendar, DesktopHost } from "@sodalis/desktop-host";
 import type { createAppIntegrationRegistry } from "@sodalis/app-sdk";
 import type { AttentionManager } from "../avatar/AttentionManager.js";
 import { MockMailApplication } from "./MockMailApplication.js";
@@ -15,6 +15,7 @@ interface DesktopAssistantActionsOptions {
   readonly attention: AttentionManager;
   readonly mail?: MockMailApplication;
   readonly integrations?: Pick<ReturnType<typeof createAppIntegrationRegistry>, "getAvailableActions">;
+  readonly getCalendar?: () => DesktopCalendar | undefined;
 }
 
 function objectSchema(
@@ -46,6 +47,42 @@ function stringArgument(
   }
   return value;
 }
+
+function calendarChanges(args: Readonly<Record<string, unknown>>): Partial<CalendarEventInput> {
+  const changes: { title?: string; date?: string; time?: string; notes?: string; reminder?: boolean } = {};
+  if ("title" in args) {
+    const title = stringArgument(args, "title").trim();
+    if (!title) throw new Error("Een afspraak moet een titel hebben.");
+    changes.title = title;
+  }
+  if ("date" in args) {
+    const date = stringArgument(args, "date");
+    const parsed = new Date(`${date}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+      throw new Error("Kies een geldige datum (JJJJ-MM-DD).");
+    }
+    changes.date = date;
+  }
+  if ("time" in args) {
+    const time = stringArgument(args, "time");
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error("Kies een geldige tijd (UU:MM).");
+    changes.time = time;
+  }
+  if ("notes" in args) changes.notes = stringArgument(args, "notes");
+  if ("reminder" in args) {
+    if (typeof args.reminder !== "boolean") throw new Error("Herinnering moet aan of uit zijn.");
+    changes.reminder = args.reminder;
+  }
+  return changes;
+}
+
+const calendarFields = {
+  title: stringProperty("Event title.", 150),
+  date: stringProperty("Local calendar date in YYYY-MM-DD format.", 10),
+  time: stringProperty("Local time in HH:MM format.", 5),
+  notes: stringProperty("Event notes.", 2000),
+  reminder: { type: "boolean" as const, description: "Whether the local reminder is enabled." },
+};
 
 function messageSummary(
   messages: readonly {
@@ -224,6 +261,95 @@ export function createDesktopAssistantActionRuntime(
           return `Opened ${app.title}.`;
         },
       });
+    }
+    const calendar = options.getCalendar?.();
+    if (calendar) {
+      actions.push(
+        {
+          id: "calendar.read",
+          description: "Read local Aster calendar events, optionally filtered by date or event ID. This is separate from the read-only Home Simulator agenda.",
+          risk: "read",
+          requiresConfirmation: false,
+          inputSchema: objectSchema({
+            date: calendarFields.date,
+            eventId: stringProperty("Exact event ID.", 128),
+            offset: { type: "number", description: "Event-page offset (8 events per page)." },
+            notesOffset: { type: "number", description: "Notes offset for an exact event ID (1000 characters per page)." },
+          }),
+          execute: async (args) => {
+            const date = "date" in args ? calendarChanges({ date: args.date }).date : undefined;
+            const id = "eventId" in args ? stringArgument(args, "eventId") : undefined;
+            const offset = args.offset ?? 0;
+            const notesOffset = args.notesOffset ?? 0;
+            if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 ||
+                typeof notesOffset !== "number" || !Number.isSafeInteger(notesOffset) || notesOffset < 0 || (!id && notesOffset)) {
+              throw new Error("Ongeldige agendapaginering.");
+            }
+            const events = (await calendar.listEvents()).filter((event) => (!date || event.date === date) && (!id || event.id === id));
+            if (id) {
+              const event = events.find((item) => item.id === id);
+              if (!event) throw new Error("Afspraak niet gevonden.");
+              const notes = event.notes.slice(notesOffset, notesOffset + 1000);
+              return JSON.stringify({ event: { ...event, notes }, notesOffset,
+                notesHasMore: notesOffset + notes.length < event.notes.length,
+                nextNotesOffset: notesOffset + notes.length });
+            }
+            const page = events.slice(offset, offset + 8).map(({ notes: _notes, ...event }) => event);
+            return JSON.stringify({ events: page, hasMore: offset + page.length < events.length, nextOffset: offset + page.length });
+          },
+        },
+        {
+          id: "calendar.create",
+          description: "Create an event in the local Aster calendar after user confirmation.",
+          risk: "external-effect",
+          requiresConfirmation: true,
+          inputSchema: objectSchema(calendarFields, ["title", "date", "time"]),
+          confirmationPhrase: "confirm calendar",
+          confirmationSummary: (args) => {
+            const changes = calendarChanges(args);
+            return `Afspraak toevoegen: ${JSON.stringify({ ...changes, notes: changes.notes ?? "", reminder: changes.reminder ?? false })}`;
+          },
+          execute: async (args) => {
+            const changes = calendarChanges(args);
+            if (!changes.title || !changes.date || !changes.time) throw new Error("Titel, datum en tijd zijn verplicht.");
+            const { notes: _notes, ...event } = await calendar.createEvent({
+              title: changes.title, date: changes.date, time: changes.time,
+              notes: changes.notes ?? "", reminder: changes.reminder ?? false,
+            });
+            return JSON.stringify(event);
+          },
+        },
+        {
+          id: "calendar.update",
+          description: "Edit an Aster calendar event after confirmation. Read the event first and supply its exact revision; stale revisions are rejected.",
+          risk: "external-effect",
+          requiresConfirmation: true,
+          inputSchema: objectSchema({
+            eventId: stringProperty("Exact event ID.", 128),
+            eventTitle: stringProperty("Current event title returned by calendar.read.", 150),
+            revision: stringProperty("Revision returned by calendar.read.", 64),
+            ...calendarFields,
+          }, ["eventId", "eventTitle", "revision"]),
+          confirmationPhrase: "confirm calendar",
+          confirmationSummary: (args) => {
+            const changes = calendarChanges(args);
+            if (!Object.keys(changes).length) throw new Error("Geef minimaal één wijziging op.");
+            return `Afspraak "${stringArgument(args, "eventTitle")}" (${stringArgument(args, "eventId")}) wijzigen: ${JSON.stringify(changes)}`;
+          },
+          execute: async (args) => {
+            const changes = calendarChanges(args);
+            if (!Object.keys(changes).length) throw new Error("Geef minimaal één wijziging op.");
+            const event = (await calendar.listEvents()).find((item) => item.id === stringArgument(args, "eventId"));
+            if (!event || event.title !== stringArgument(args, "eventTitle")) {
+              throw new Error("De afspraak is gewijzigd of niet gevonden. Lees de agenda opnieuw.");
+            }
+            const { notes: _notes, ...updated } = await calendar.updateEvent(
+              stringArgument(args, "eventId"), stringArgument(args, "revision"), changes,
+            );
+            return JSON.stringify(updated);
+          },
+        },
+      );
     }
     if (targets.length) {
       const targetIds = targets.map((target) => target.id);

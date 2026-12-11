@@ -86,6 +86,7 @@ export interface ConversationSnapshot {
   readonly userTranscript: string;
   readonly assistantText: string;
   readonly interruptible: boolean;
+  readonly sideSessionActive?: boolean;
   readonly pendingConfirmation?: PendingActionConfirmation;
   readonly error?: string;
 }

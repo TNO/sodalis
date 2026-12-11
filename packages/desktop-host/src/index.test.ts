@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAsterDesktopHost } from "./index.js";
+import { createAsterCalendar, createAsterDesktopHost, registerAsterDiagnosticsApp, type CalendarEventInput } from "./index.js";
 
 describe("Aster desktop host", () => {
   let iframe: HTMLIFrameElement | undefined;
@@ -16,10 +16,26 @@ describe("Aster desktop host", () => {
     return createAsterDesktopHost(iframe);
   }
 
+  it("uses only the explicit Calendar window capabilities", async () => {
+    const listCalendarEvents = vi.fn(async () => []);
+    const createCalendarEvent = vi.fn(async (value: CalendarEventInput) => ({ id: "1", revision: "a".repeat(64), ...value }));
+    const updateCalendarEvent = vi.fn(async (_id: string, _revision: string, changes: Partial<CalendarEventInput>) => ({ id: "1", revision: "b".repeat(64), ...changes }));
+    const openApp = vi.fn(() => ({ ready: Promise.resolve(), listCalendarEvents, createCalendarEvent, updateCalendarEvent }));
+    connect({ booted: true, ready: Promise.resolve(), apps: new Map([["calendar", { id: "calendar" }]]), openApp });
+    const calendar = createAsterCalendar(iframe!);
+    await expect(calendar.listEvents()).resolves.toEqual([]);
+    await calendar.createEvent({ title: "Test", date: "2026-12-12", time: "15:00", notes: "", reminder: false });
+    await calendar.updateEvent("1", "a".repeat(64), { time: "16:00" });
+    expect(openApp).toHaveBeenCalledWith("calendar");
+    expect(createCalendarEvent).toHaveBeenCalledOnce();
+    expect(updateCalendarEvent).toHaveBeenCalledWith("1", "a".repeat(64), { time: "16:00" });
+  });
+
   it("places Aster notifications above the companion without exposing their content", async () => {
     const host = connect({
       booted: true, ready: Promise.resolve(), apps: new Map(), openApp: vi.fn(),
     });
+
     await host.listApplications();
     const styles = iframe!.contentDocument!.querySelectorAll("#sodalis-notification-placement");
     expect(styles).toHaveLength(1);
@@ -28,6 +44,18 @@ describe("Aster desktop host", () => {
     expect(styles[0]?.textContent).toContain("left: 16px");
     createAsterDesktopHost(iframe!);
     expect(iframe!.contentDocument!.querySelectorAll("#sodalis-notification-placement")).toHaveLength(1);
+  });
+
+  it("removes Aster focus outlines while retaining keyboard focus", () => {
+    connect({ booted: true, ready: Promise.resolve(), apps: new Map(), openApp: vi.fn() });
+    const doc = iframe!.contentDocument!;
+    const input = doc.createElement("input");
+    doc.body.append(input);
+    input.focus();
+    expect(doc.activeElement).toBe(input);
+    expect(iframe!.contentWindow!.getComputedStyle(input).outline).toBe("none");
+    createAsterDesktopHost(iframe!);
+    expect(doc.querySelectorAll("#sodalis-focus-appearance")).toHaveLength(1);
   });
 
   it("lists only visible built-in applications", async () => {
@@ -47,6 +75,27 @@ describe("Aster desktop host", () => {
     await expect(host.listApplications()).resolves.toEqual([
       { id: "mail", title: "Mail", category: "Productivity" },
     ]);
+  });
+
+  it("registers diagnostics for the user without exposing it as an assistant app", async () => {
+    const apps = new Map<string, object>();
+    let app: { mount: (window: { body: HTMLElement; addCleanup: (fn: () => void) => void }) => void } | undefined;
+    const host = connect({
+      booted: true, ready: Promise.resolve(), apps, openApp: vi.fn(),
+      register: (id: string, value: typeof app) => { app = value; apps.set(id, { id, ...value }); },
+    });
+    const cleanup = vi.fn();
+    const mount = vi.fn(() => cleanup);
+    await registerAsterDiagnosticsApp(iframe!, mount);
+    await registerAsterDiagnosticsApp(iframe!, mount);
+    expect(await host.listApplications()).toEqual([]);
+    await expect(host.openApplication("sodalis-diagnostics")).rejects.toThrow("not available");
+    const body = document.createElement("div");
+    let onClose: (() => void) | undefined;
+    app!.mount({ body, addCleanup: (fn) => { onClose = fn; } });
+    expect(mount).toHaveBeenCalledWith(body);
+    onClose!();
+    expect(cleanup).toHaveBeenCalledOnce();
   });
 
   it("returns semantic context only for the focused trusted app", async () => {

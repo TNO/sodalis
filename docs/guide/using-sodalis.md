@@ -43,9 +43,29 @@ model; a reading may be unavailable or an answer incorrect. The replay starts
 before its first observation, so ask the administrator to advance it if no
 data has appeared.
 
+The administrator can set `COMPANION_USER_NAME` in `.env` to the name Sodalis
+should use to address the person speaking. This does not rename simulated
+residents or associate their data with that person.
+
 The replay is read-only. Conversation does not move its clock, change its
 dataset, or operate real devices. The separate Home Assistant simulator is a
 development facility, not evidence that the replay controls a home.
+
+## Calendar and conversation log
+
+The assistant can read, create and edit events in Aster's local Calendar.
+Confirm each creation or edit in the desktop before it takes effect. Calendar
+reads open the Calendar window. This browser-local calendar is separate from
+the Home Simulator agenda and does not synchronise with an online calendar.
+
+To inspect a conversation, open **Gesprekslog** from the desktop app launcher
+and choose **Opname starten** before starting a new conversation. The log
+shows available prompts, messages and tool activity. It may contain sensitive
+personal information; recognised secrets are redacted, and provider entries
+represent SDK request data rather than a byte-for-byte network capture.
+Private model reasoning is not available. Recording is off by default, held
+only in memory, and cleared when the window closes. Stopping and restarting
+recording does not capture an already running conversation.
 
 ## If something does not work
 

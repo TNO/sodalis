@@ -40,6 +40,7 @@ import { AvatarViewport, type AvatarSwitchOption } from "./AvatarViewport.js";
 import { AVATAR_CATALOGUE, DEFAULT_AVATAR_ID, type CompanionAsset } from "./avatarCatalogue.js";
 import { DEFAULT_COMPANION_PREFERENCES, type CompanionPreferenceStore } from "./companionPreferences.js";
 import type { AvatarPresentationController } from "./AvatarPresentationController.js";
+import type { ConversationTrace } from "../assistant/ConversationTrace.js";
 import {
   createSpeechPlaybackController,
   type SpeechPlaybackController,
@@ -65,6 +66,7 @@ interface DesktopAvatarOverlayAttrs {
     | undefined
     | Promise<AssistantAppContext | undefined>;
   actionRuntime?: AssistantActionRuntime;
+  trace?: ConversationTrace;
 }
 
 const DEFAULT_ASSET = (
@@ -123,6 +125,8 @@ interface ActiveSpeechRecognition {
   session?: SpeechToTextSession;
   failed: boolean;
   errorReported: boolean;
+  ended: boolean;
+  finalText?: string;
 }
 
 export const DesktopAvatarOverlay =
@@ -171,11 +175,13 @@ export const DesktopAvatarOverlay =
     let speechOutputError: string | undefined;
     let conversationError: string | undefined;
     let conversationState: ConversationState = "idle";
+    let sideSessionActive = false;
     let conversationInterruptible = true;
     let pendingConfirmation: PendingActionConfirmation | undefined;
     let userTranscript: string | undefined;
     let assistantText: string | undefined;
     let activeRecognition: ActiveSpeechRecognition | undefined;
+    let recognitions: ActiveSpeechRecognition[] = [];
     let cloudSpeechRecognizer: string | undefined;
     const speechApiBaseUrl = import.meta.env.VITE_SODALIS_API_URL ?? "/api";
     const speechToTextProvider = new ServerSpeechToTextProvider({
@@ -253,6 +259,7 @@ export const DesktopAvatarOverlay =
 
     const updateConversationView = (snapshot: ConversationSnapshot) => {
       conversationState = snapshot.state;
+      sideSessionActive = snapshot.sideSessionActive ?? false;
       conversationInterruptible = snapshot.interruptible;
       pendingConfirmation = snapshot.pendingConfirmation;
       conversationError = snapshot.error;
@@ -277,34 +284,50 @@ export const DesktopAvatarOverlay =
       recognition: ActiveSpeechRecognition,
       error: unknown,
     ) => {
-      if (recognition.errorReported) return;
+      if (recognition.errorReported || !recognitions.includes(recognition)) return;
       recognition.errorReported = true;
       recognition.failed = true;
-      if (
-        activeRecognition === recognition &&
-        !recognition.abortController.signal.aborted
-      ) {
+      if (!recognition.abortController.signal.aborted) {
         speechActivityMessage = "Spraakherkenning is mislukt.";
         const normalized =
           error instanceof Error ? error : new Error(String(error));
         reportSpeechError(normalized);
-        recognition.abortController.abort(normalized);
+        for (const pending of recognitions) pending.abortController.abort(normalized);
+        recognitions = [];
+        activeRecognition = undefined;
       }
     };
 
     const cancelRecognition = () => {
-      const recognition = activeRecognition;
       activeRecognition = undefined;
-      if (recognition && !recognition.abortController.signal.aborted) {
-        recognition.abortController.abort();
+      for (const recognition of recognitions) recognition.abortController.abort();
+      recognitions = [];
+    };
+
+    const deliverRecognitions = () => {
+      if (!recognitions.length || recognitions.some((recognition) => recognition.finalText === undefined)) return;
+      const text = recognitions.map((recognition) => recognition.finalText!.trim()).filter(Boolean).join(" ");
+      recognitions = [];
+      activeRecognition = undefined;
+      userTranscript = text;
+      speechActivityMessage = text ? "Transcriptie klaar." : "Geen spraak herkend.";
+      if (text) {
+        void conversation?.submitUserMessage(text);
+      } else {
+        if (conversation instanceof WorkflowConversationOrchestrator) conversation.discardUtterance();
+        conversation?.setListening(true);
       }
+      if (layer) m.redraw();
     };
 
     const beginRecognition = (
       microphoneSessionId: SpeechSessionId,
       segmentId: string,
     ) => {
-      cancelRecognition();
+      if (activeRecognition && !activeRecognition.ended) {
+        activeRecognition.abortController.abort();
+        recognitions = recognitions.filter((recognition) => recognition !== activeRecognition);
+      }
       speechError = undefined;
       userTranscript = "";
       assistantText = undefined;
@@ -316,8 +339,10 @@ export const DesktopAvatarOverlay =
         writeChain: Promise.resolve(),
         failed: false,
         errorReported: false,
+        ended: false,
       };
       activeRecognition = recognition;
+      recognitions.push(recognition);
       recognition.ready = speechToTextProvider
         .createSession({
           sessionId: recognition.recognitionSessionId,
@@ -326,7 +351,7 @@ export const DesktopAvatarOverlay =
         })
         .then((session) => {
           if (
-            activeRecognition !== recognition ||
+            !recognitions.includes(recognition) ||
             recognition.abortController.signal.aborted
           ) {
             recognition.abortController.abort();
@@ -341,12 +366,12 @@ export const DesktopAvatarOverlay =
             try {
               for await (const event of session.events) {
                 if (
-                  activeRecognition !== recognition ||
+                  !recognitions.includes(recognition) ||
                   event.sessionId !== recognition.recognitionSessionId
                 ) {
                   continue;
                 }
-                userTranscript = event.text;
+                if (activeRecognition === recognition) userTranscript = event.text;
                 speechActivityMessage =
                   event.type === "final"
                     ? event.text.trim()
@@ -354,14 +379,8 @@ export const DesktopAvatarOverlay =
                       : "Geen spraak herkend."
                     : "Spraak wordt omgezet naar tekst…";
                 if (event.type === "final") {
-                  if (event.text.trim()) {
-                    void conversation?.submitUserMessage(event.text);
-                  } else {
-                    if (conversation instanceof WorkflowConversationOrchestrator) {
-                      conversation.discardUtterance();
-                    }
-                    conversation?.setListening(true);
-                  }
+                  recognition.finalText = event.text;
+                  deliverRecognitions();
                 }
                 if (layer) m.redraw();
               }
@@ -422,12 +441,13 @@ export const DesktopAvatarOverlay =
           ) {
             return;
           }
+          recognition.ended = true;
           speechActivityMessage = "Spraak wordt omgezet naar tekst…";
           void recognition.writeChain
             .then(() => recognition.ready)
             .then(async () => {
               if (
-                activeRecognition !== recognition ||
+                !recognitions.includes(recognition) ||
                 recognition.abortController.signal.aborted ||
                 recognition.failed ||
                 !recognition.session
@@ -443,13 +463,17 @@ export const DesktopAvatarOverlay =
         },
         onSpeechDiscarded(event) {
           if (activeRecognition?.recognitionSessionId !== event.segmentId) return;
-          cancelRecognition();
+          const discarded = activeRecognition;
+          discarded.abortController.abort();
+          recognitions = recognitions.filter((recognition) => recognition !== discarded);
+          activeRecognition = undefined;
           speechActivityMessage = undefined;
           userTranscript = undefined;
           if (conversation instanceof WorkflowConversationOrchestrator) {
             conversation.discardUtterance();
           }
           conversation?.setListening(true);
+          deliverRecognitions();
           if (layer) m.redraw();
         },
         onAudioChunk(chunk: SpeechAudioChunk, sessionId) {
@@ -464,7 +488,7 @@ export const DesktopAvatarOverlay =
             .then(async () => {
               await recognition.ready;
               if (
-                activeRecognition !== recognition ||
+                !recognitions.includes(recognition) ||
                 recognition.abortController.signal.aborted ||
                 recognition.failed ||
                 !recognition.session
@@ -847,7 +871,7 @@ export const DesktopAvatarOverlay =
           try {
             conversation = mode === "workflow"
               ? new WorkflowConversationOrchestrator({
-                  client: new ServerWorkflowClient({ baseUrl: speechApiBaseUrl }),
+                  client: new ServerWorkflowClient({ baseUrl: speechApiBaseUrl, trace: vnode.attrs.trace }),
                   audioOutput,
                   actionRuntime: vnode.attrs.actionRuntime,
                   getAppContext: () => vnode.attrs.getAppContext?.(),
@@ -1058,6 +1082,7 @@ export const DesktopAvatarOverlay =
                   conversationError,
                   assistantReady: conversation !== undefined,
                   conversationState,
+                  sideSessionActive,
                   pendingConfirmation,
                   userTranscript,
                   assistantText,

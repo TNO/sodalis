@@ -484,12 +484,6 @@ body {
   border-radius: 18px;
 }
 
-[data-presentation="dots"] .avatar-interaction-target:focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: -3px;
-  box-shadow: inset 0 0 0 6px #20252b;
-}
-
 @keyframes avatar-dots-think {
   0%, 60%, 100% { transform: translateY(0); }
   30% { transform: translateY(-0.65rem); }
@@ -1347,9 +1341,10 @@ body {
   line-height: 1.45;
 }
 
-:focus-visible {
-  outline: 3px solid var(--shell-focus);
-  outline-offset: 3px;
+:focus,
+:focus-visible,
+.avatar-choice-option:has(input:focus-visible) {
+  outline: none !important;
 }
 
 @media (max-width: 900px) {
