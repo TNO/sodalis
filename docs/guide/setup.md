@@ -90,7 +90,8 @@ pnpm home-simulator:advance
 
 The command moves the replay to the next interaction window. Repeat as
 needed. Then open `http://127.0.0.1:4176` and follow the
-[user guide](./using-sodalis.md). The assistant can read data reached by the
+[user guide](./using-sodalis.md). Avatar and speech settings are available at
+`http://127.0.0.1:4176/setup`. The assistant can read data reached by the
 replay clock; it cannot advance the clock itself. See
 [replay details](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#home-simulator-replay-data)
 for session state and limitations.

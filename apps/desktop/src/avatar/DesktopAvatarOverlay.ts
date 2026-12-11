@@ -147,6 +147,7 @@ export const DesktopAvatarOverlay =
       | undefined;
     let householdNotifications: HouseholdNotificationPoller | undefined;
     const configurationAbort = new AbortController();
+    let configurationRetryTimer: ReturnType<typeof setTimeout> | undefined;
     let speechInputListener:
       | ((controller: SpeechInputController | undefined) => void)
       | undefined;
@@ -818,49 +819,66 @@ export const DesktopAvatarOverlay =
         onGeometryChange = vnode.attrs.onGeometryChange;
         const audioOutput = createSpeechPlayback();
         speechPlayback = audioOutput;
-        void readAssistantMode({
-          baseUrl: speechApiBaseUrl,
-          signal: configurationAbort.signal,
-        }).then((mode) => {
-          if (configurationAbort.signal.aborted) return;
-          conversation = mode === "workflow"
-            ? new WorkflowConversationOrchestrator({
-                client: new ServerWorkflowClient({ baseUrl: speechApiBaseUrl }),
-                audioOutput,
-                actionRuntime: vnode.attrs.actionRuntime,
-                getAppContext: () => vnode.attrs.getAppContext?.(),
-                onChange: updateConversationView,
-              })
-            : new ConversationOrchestrator({
-                provider: llmProvider,
-                audioOutput,
-                actionRuntime: vnode.attrs.actionRuntime,
-                getAppContext: () => vnode.attrs.getAppContext?.(),
-                onUtterance: applyAssistantUtterance,
-                onChange: updateConversationView,
-              });
-          speechInput = createSpeechInput();
-          speechInputListener?.(speechInput);
-          if (conversation instanceof WorkflowConversationOrchestrator) {
-            const workflowConversation = conversation;
-            householdNotifications = new HouseholdNotificationPoller({
-              client: new ServerNotificationClient({ baseUrl: speechApiBaseUrl }),
-              sessionId: workflowConversation.sessionId,
-              busy: () => !avatarScene || conversationOpen || notificationOpen || microphoneWasActive || speechOutputActive ||
-                Boolean(pendingConfirmation) || workflowConversation.notificationBusy,
-              deliver: (text) => workflowConversation.notifyHousehold(text),
-              onError: (error) => console.error("Household notifications unavailable:", error),
+        const configureAssistant = async () => {
+          let mode: Awaited<ReturnType<typeof readAssistantMode>>;
+          try {
+            mode = await readAssistantMode({
+              baseUrl: speechApiBaseUrl,
+              signal: configurationAbort.signal,
             });
-            householdNotifications.start();
+          } catch (error: unknown) {
+            if (configurationAbort.signal.aborted) return;
+            console.error("Unable to configure the assistant:", error);
+            conversationError = `Unable to configure the assistant: ${errorMessage(error)} Retrying automatically.`;
+            conversationState = "error";
+            m.redraw();
+            configurationRetryTimer = setTimeout(() => void configureAssistant(), 5_000);
+            return;
           }
-          m.redraw();
-        }).catch((error: unknown) => {
           if (configurationAbort.signal.aborted) return;
-          console.error("Unable to configure the assistant:", error);
-          conversationError = `Unable to configure the assistant: ${errorMessage(error)} Reload to retry.`;
-          conversationState = "error";
-          m.redraw();
-        });
+          try {
+            conversation = mode === "workflow"
+              ? new WorkflowConversationOrchestrator({
+                  client: new ServerWorkflowClient({ baseUrl: speechApiBaseUrl }),
+                  audioOutput,
+                  actionRuntime: vnode.attrs.actionRuntime,
+                  getAppContext: () => vnode.attrs.getAppContext?.(),
+                  onChange: updateConversationView,
+                })
+              : new ConversationOrchestrator({
+                  provider: llmProvider,
+                  audioOutput,
+                  actionRuntime: vnode.attrs.actionRuntime,
+                  getAppContext: () => vnode.attrs.getAppContext?.(),
+                  onUtterance: applyAssistantUtterance,
+                  onChange: updateConversationView,
+                });
+            speechInput = createSpeechInput();
+            speechInputListener?.(speechInput);
+            if (conversation instanceof WorkflowConversationOrchestrator) {
+              const workflowConversation = conversation;
+              householdNotifications = new HouseholdNotificationPoller({
+                client: new ServerNotificationClient({ baseUrl: speechApiBaseUrl }),
+                sessionId: workflowConversation.sessionId,
+                busy: () => !avatarScene || conversationOpen || notificationOpen || microphoneWasActive || speechOutputActive ||
+                  Boolean(pendingConfirmation) || workflowConversation.notificationBusy,
+                deliver: (text) => workflowConversation.notifyHousehold(text),
+                onError: (error) => console.error("Household notifications unavailable:", error),
+              });
+              householdNotifications.start();
+            }
+            conversationError = undefined;
+            conversationState = "idle";
+            m.redraw();
+          } catch (error: unknown) {
+            if (configurationAbort.signal.aborted) return;
+            console.error("Unable to configure the assistant:", error);
+            conversationError = `Unable to configure the assistant: ${errorMessage(error)} Reload to retry.`;
+            conversationState = "error";
+            m.redraw();
+          }
+        };
+        void configureAssistant();
         setSpeechInputListener(vnode.attrs.onSpeechInput);
         setFrame(vnode.attrs.frame);
         setPresentation(vnode.attrs.presentation);
@@ -892,6 +910,7 @@ export const DesktopAvatarOverlay =
 
       onremove() {
         configurationAbort.abort();
+        clearTimeout(configurationRetryTimer);
         householdNotifications?.dispose();
         if (conversationOpen || notificationOpen) {
           presentation?.setMode("ambient");

@@ -84,6 +84,19 @@ function isAvailableApplication(
 }
 
 export function createAsterDesktopHost(frame: HTMLIFrameElement): DesktopHost {
+  const document = frame.contentDocument;
+  if (!document?.head) {
+    throw new Error("Aster desktop document is not available.");
+  }
+  if (!document.getElementById("sodalis-notification-placement")) {
+    const style = document.createElement("style");
+    style.id = "sodalis-notification-placement";
+    style.textContent = `
+      #toast-layer { top: 16px; bottom: auto; }
+      @media (max-width: 680px) { #toast-layer { left: 16px; right: auto; } }
+    `;
+    document.head.append(style);
+  }
   return {
     async listApplications() {
       const runtime = await readyRuntime(frame);
