@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as speech from "@sodalis/speech";
 import {
   ServerSpeechToTextProvider,
+  type SpeechInputAudioCallbacks,
+  type SpeechInputController,
   type SpeechInputControllerOptions,
 } from "@sodalis/speech";
 import {
@@ -299,6 +301,60 @@ describe("DesktopAvatarOverlay", () => {
     m.mount(host, null);
     mountedHost = undefined;
     expect(scene.dispose).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["ja", false, 5],
+    ["nee", true, 5],
+    ["Hoe gaat het?", false, 20],
+  ])("sends a recognized %s utterance, including short speech", async (text, release, frames) => {
+    let audio: SpeechInputAudioCallbacks | undefined;
+    let controller: SpeechInputController | undefined;
+    const createInput = speech.createSpeechInputController;
+    vi.spyOn(speech, "createSpeechInputController").mockImplementation((options) =>
+      createInput({
+        ...options,
+        capture: {
+          async start(callbacks) { audio = callbacks; },
+          async stop() {},
+          async beginSpeechSegment() {},
+          async endSpeechSegment() {},
+        },
+      }),
+    );
+    vi.spyOn(ServerSpeechToTextProvider.prototype, "createSession")
+      .mockImplementation(async ({ sessionId }) => {
+        let finish!: () => void;
+        const finished = new Promise<void>((resolve) => { finish = resolve; });
+        return {
+          id: sessionId,
+          events: (async function* () {
+            await finished;
+            yield { type: "final" as const, sessionId, text };
+          })(),
+          writeAudio: async () => undefined,
+          finish: async () => finish(),
+        };
+      });
+    const submit = vi.spyOn(ConversationOrchestrator.prototype, "submitUserMessage")
+      .mockResolvedValue(undefined);
+    const host = document.createElement("div");
+    mountedHost = host;
+    document.body.append(host);
+    m.mount(host, { view: () => m(DesktopAvatarOverlay, { onSpeechInput: (input) => { controller = input; } }) });
+    await vi.waitFor(() => expect(controller).toBeDefined());
+    await controller!.start();
+    for (let index = 0; index < frames; index += 1) {
+      audio!.onSamples(new Float32Array(16).fill(0.2), index * 20);
+    }
+    if (release) {
+      await controller!.stop();
+    } else {
+      for (let index = frames; index < frames + 35; index += 1) {
+        audio!.onSamples(new Float32Array(16), index * 20);
+      }
+    }
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledWith(text));
   });
 
   it("does not send an empty final transcript to the assistant", async () => {

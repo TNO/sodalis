@@ -107,6 +107,44 @@ function audioChunk(
 }
 
 describe("SpeechPlaybackController", () => {
+  it("plays every sentence across a paragraph break even when synthesis pauses after the first", async () => {
+    const context = new FakeAudioContext();
+    const chunks: string[] = [];
+    let resume!: () => void;
+    const nextChunk = new Promise<void>((resolve) => { resume = resolve; });
+    const provider = createProvider(async function* (speech) {
+      chunks.push(speech.text);
+      if (chunks.length === 2) await nextChunk;
+      yield audioChunk({ sessionId: speech.sessionId, speechId: speech.speechId });
+    });
+    const player = createSpeechPlaybackController({
+      provider,
+      getAvatarController: () => undefined,
+      isListening: () => false,
+      createAudioContext: () => context as unknown as SpeechAudioContext,
+      requestFrame: vi.fn(() => 1),
+      cancelFrame: vi.fn(),
+      getSpeechPreferences: () => ({ sentencePauseMs: 120 }),
+    });
+    const speaking = player.speak({
+      ...request,
+      text: "Ik heb net gekeken, maar er zijn geen weergegevens beschikbaar: zowel de waarnemingen als de verwachting voor vandaag (14 februari 2025) geven geen resultaten. Ik kan het weer dus niet zeggen.\n\nWat ik wél kan laten zien is de binnentemperatuur en -luchtvochtigheid in de badkamer (sensor \"Temperature and humidity sensor\"). Zal ik dat opvragen?",
+    });
+    await vi.waitFor(() => expect(chunks).toHaveLength(2));
+    expect(context.sources).toHaveLength(1);
+    context.sources[0]!.finish();
+    resume();
+    await vi.waitFor(() => expect(context.sources).toHaveLength(4));
+    expect(chunks).toEqual([
+      "Ik heb net gekeken, maar er zijn geen weergegevens beschikbaar: zowel de waarnemingen als de verwachting voor vandaag (14 februari 2025) geven geen resultaten.",
+      "Ik kan het weer dus niet zeggen.",
+      "Wat ik wél kan laten zien is de binnentemperatuur en -luchtvochtigheid in de badkamer (sensor \"Temperature and humidity sensor\").",
+      "Zal ik dat opvragen?",
+    ]);
+    for (const source of context.sources.slice(1)) source.finish();
+    await speaking;
+  });
+
   it.each([undefined, 0.8])("paces sentences and captions without double-applying native rate %s", async (appliedRate) => {
     const context = new FakeAudioContext();
     let tick: FrameRequestCallback | undefined;
