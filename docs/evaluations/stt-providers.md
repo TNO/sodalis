@@ -1,7 +1,8 @@
 # Alternate STT provider evaluation (task 0035)
 
-Status: complete as of 2026-10-16. Covers every Sodalis STT measurement up
-to 2026-10-16, including a live Azure real-time run on the six private
+Status: the original comparison was completed on 2026-10-16. Later,
+limited experiments are identified separately below. It includes a live
+Azure real-time run on the six private
 Dutch clips. Azure has not been run on the MLS subset, and no Parakeet
 Redux measurement exists; see [Limitations](#limitations).
 Setup and reproduction commands are in
@@ -365,6 +366,46 @@ also shows a Dutch accuracy tradeoff. Neither establishes that another engine
 is needed for real continuous speech. That decision remains open pending
 representative long, noisy, continuous-microphone measurements and reference
 normalisation.
+
+### Cohere Transcribe 2 Nano, local oMLX probe (2026-12-11)
+
+**Recommendation:** a promising opt-in candidate, not a replacement for the
+default without representative microphone, latency and resource tests.
+The [8-bit MLX conversion](https://huggingface.co/mlx-community/cohere-transcribe-2.0-nano-8bit)
+supports explicitly selecting Dutch and is Apache 2.0. Its
+[model card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
+describes offline transcription; no incremental microphone-audio path was
+verified here. Word timestamps refer to recognized speech, not TTS playback.
+
+On the same Apple M4 Max as the replay above, the user's existing oMLX
+0.8.5 server identified the installed `cohere-transcribe-2.0-nano-8bit` as
+an LLM and returned HTTP 500, `Model type cohere_asr_v2 not supported`.
+Its bundled `mlx-audio` was 0.6.5. An isolated loopback-only oMLX 0.8.5
+server, using the existing app runtime with `mlx-audio` 0.6.10 at
+[`41fef3e`](https://github.com/Neywa-Labs/mlx-audio/commit/41fef3e98702bf59c75f2994a6227afdffefa62d)
+and MLX 0.32.5, detected the model as STT and returned HTTP 200. No audio
+or inference request was sent to the cloud. The local model's
+`config.json` SHA-256 was
+`1d19bb6e8606415cc7471971fc8dd9fb06793167c2205a926584f1e98a73bc59`.
+
+With `language=nl`, one request for each synthetic test input produced:
+
+| Input | Result | HTTP request time |
+| --- | --- | ---: |
+| 20.52 s clean Dutch | Entire passage recognized; `eruitziet` became `eruit ziet` | 0.184 s |
+| Same passage, pink noise at approximately 17 dB SNR | Same transcript as clean | 0.169 s |
+| Synthetic “Ja” | “Ja.” | 0.117 s |
+| Synthetic “Nee” | “Nee.” | 0.026 s |
+
+The first request through the isolated oMLX process took 0.794 s, including
+loading the model after an earlier direct MLX-Audio experiment had already
+warmed system caches. A direct call through Sodalis's `OmlxSttHttpEngine`
+also returned “Ja.” These are single requests on one synthetic voice, not
+microphone-to-caption, end-to-end finalization or representative WER
+measurements, and do not establish that cancellation preempts inference.
+They cannot be directly compared with the earlier CPU/Podman Parakeet runs.
+The temporary server was stopped; the existing oMLX installation and
+Sodalis configuration were not upgraded or switched.
 
 ### Azure
 
