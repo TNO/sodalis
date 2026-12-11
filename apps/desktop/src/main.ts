@@ -229,6 +229,7 @@ export const DesktopShell = () => {
                     await state.host.openApplication(appId);
                   },
                 }),
+                !setup ? m("a.desktop-setup-link", { href: "/setup" }, "Setup") : null,
                 !setup && (state.error || state.presentationError)
                   ? m("p.desktop-error[role=alert]", state.error || state.presentationError)
                   : null,

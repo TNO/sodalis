@@ -21,7 +21,8 @@ when the browser asks, and speak. The interface shows the listening state,
 transcript, and response. Microphone permission is requested on activation,
 not just because the desktop was opened.
 
-Open `http://127.0.0.1:4176/setup` to find the Assistant sidebar.
+Choose **Setup** on the desktop, or open `http://127.0.0.1:4176/setup`, to
+find the Assistant sidebar.
 **Speech and subtitles** offers speech pacing and subtitle options. If
 subtitles are hidden, **Read response** still exposes the text; errors and
 confirmations remain visible. The **Avatar** picker offers **Three dots** as

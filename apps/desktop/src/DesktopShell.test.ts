@@ -34,6 +34,8 @@ describe("desktop and setup pages", () => {
     expect(root.querySelector(".sodalis-header")).toBeNull();
     expect(root.querySelector(".assistant-panel")).toBeNull();
     expect(root.querySelector(".sodalis-shell--desktop")).not.toBeNull();
+    expect(root.querySelector<HTMLAnchorElement>("a.desktop-setup-link")?.getAttribute("href")).toBe("/setup");
+    expect(root.querySelector("a.desktop-setup-link")?.textContent).toContain("Setup");
   });
 
   it.each(["/setup", "/setup/"])("keeps the existing controls available at %s", (path) => {

@@ -141,8 +141,11 @@ Missing, invalid or offset-less agenda starts remain visible separately as
 `unassignedCalendar`, not as today's events; the calendar is marked incomplete.
 
 The context renderer checks a conservative UTF-8-byte token bound against the
-model budget after tool/history/output reservations. Required facts are not
-silently truncated: overflow fails session creation explicitly. Host-requested
+model budget after tool/history/output reservations. When the original layout
+does not fit, it uses compact property tuples and expandable IRI prefixes
+without dropping source facts; room and sensor relationships remain in the
+source sections rather than repeated groupings. If that still exceeds the
+budget, session creation fails explicitly. Host-requested
 continuation can refresh the entire addendum via `refreshCompanionContext`;
 old addenda are replaced, not accumulated. Simulator tools reread the clock
 and invalidate cached results when it advances, allowing fresh queries during
