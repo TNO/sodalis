@@ -182,6 +182,16 @@ export function createAsterDesktopHost(frame: HTMLIFrameElement): DesktopHost {
     `;
     document.head.append(style);
   }
+  if (!document.getElementById("sodalis-focus-appearance")) {
+    const style = document.createElement("style");
+    style.id = "sodalis-focus-appearance";
+    style.textContent = `
+      :focus, :focus-visible,
+      .start-search .search-field:focus-within,
+      .snap-layouts:focus-within { outline: none !important; }
+    `;
+    document.head.append(style);
+  }
   return {
     async listApplications() {
       const runtime = await readyRuntime(frame);

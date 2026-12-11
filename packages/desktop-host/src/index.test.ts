@@ -35,6 +35,7 @@ describe("Aster desktop host", () => {
     const host = connect({
       booted: true, ready: Promise.resolve(), apps: new Map(), openApp: vi.fn(),
     });
+
     await host.listApplications();
     const styles = iframe!.contentDocument!.querySelectorAll("#sodalis-notification-placement");
     expect(styles).toHaveLength(1);
@@ -43,6 +44,18 @@ describe("Aster desktop host", () => {
     expect(styles[0]?.textContent).toContain("left: 16px");
     createAsterDesktopHost(iframe!);
     expect(iframe!.contentDocument!.querySelectorAll("#sodalis-notification-placement")).toHaveLength(1);
+  });
+
+  it("removes Aster focus outlines while retaining keyboard focus", () => {
+    connect({ booted: true, ready: Promise.resolve(), apps: new Map(), openApp: vi.fn() });
+    const doc = iframe!.contentDocument!;
+    const input = doc.createElement("input");
+    doc.body.append(input);
+    input.focus();
+    expect(doc.activeElement).toBe(input);
+    expect(iframe!.contentWindow!.getComputedStyle(input).outline).toBe("none");
+    createAsterDesktopHost(iframe!);
+    expect(doc.querySelectorAll("#sodalis-focus-appearance")).toHaveLength(1);
   });
 
   it("lists only visible built-in applications", async () => {
