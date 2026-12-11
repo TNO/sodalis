@@ -254,6 +254,7 @@ describe("speech recognition API", () => {
       "/api/speech/stt/sessions/turn-1/partial", { method: "POST" },
     );
     expect(partial.status).toBe(200);
+    expect(partial.headers.get("x-sodalis-audio-bytes")).toBe("2");
     await expect(partial.json()).resolves.toEqual({ text: "Hoe oud" });
     await app.request("/api/speech/stt/sessions/turn-1/audio", {
       method: "POST",
@@ -270,6 +271,78 @@ describe("speech recognition API", () => {
     expect(engine.transcribe).toHaveBeenNthCalledWith(2, expect.objectContaining({
       audio: new Uint8Array([1, 2, 3]),
     }));
+  });
+
+  it("starts final recognition without waiting for a stale interim recognition", async () => {
+    let releasePartial!: (result: { text: string }) => void;
+    let partialSignal!: AbortSignal;
+    const engine = createEngine(vi.fn(({ signal }) => {
+      if (!partialSignal) {
+        partialSignal = signal;
+        return new Promise<{ text: string }>((resolve) => { releasePartial = resolve; });
+      }
+      return Promise.resolve({ text: "De volledige zin." });
+    }));
+    const app = createSpeechApp(engine);
+    await createSession(app);
+    await app.request("/api/speech/stt/sessions/turn-1/audio", {
+      method: "POST", headers: { "content-type": "audio/webm" }, body: new Uint8Array([1, 2]),
+    });
+    const partial = app.request("/api/speech/stt/sessions/turn-1/partial", { method: "POST" });
+    await vi.waitFor(() => expect(partialSignal).toBeDefined());
+    const final = await app.request("/api/speech/stt/sessions/turn-1/finish", { method: "POST" });
+    expect(partialSignal.aborted).toBe(true);
+    expect(final.status).toBe(200);
+    await expect(final.json()).resolves.toEqual({ text: "De volledige zin." });
+    releasePartial({ text: "Verouderd" });
+    await partial;
+  });
+
+  it("reports the snapshot size even when more audio arrives during recognition", async () => {
+    let release!: (result: { text: string }) => void;
+    const engine = createEngine(vi.fn(() => new Promise<{ text: string }>((resolve) => { release = resolve; })));
+    const app = createSpeechApp(engine);
+    await createSession(app);
+    await app.request("/api/speech/stt/sessions/turn-1/audio", {
+      method: "POST", headers: { "content-type": "audio/webm" }, body: new Uint8Array([1, 2]),
+    });
+    const partial = app.request("/api/speech/stt/sessions/turn-1/partial", { method: "POST" });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    await app.request("/api/speech/stt/sessions/turn-1/audio", {
+      method: "POST", headers: { "content-type": "audio/webm" }, body: new Uint8Array([3, 4, 5]),
+    });
+    release({ text: "Tussenstand" });
+    const response = await partial;
+    expect(response.headers.get("x-sodalis-audio-bytes")).toBe("2");
+    await app.request("/api/speech/stt/sessions/turn-1", { method: "DELETE" });
+  });
+
+  it("can still cancel final recognition after a superseded partial settles", async () => {
+    let releasePartial!: (result: { text: string }) => void;
+    let finalSignal: AbortSignal | undefined;
+    let calls = 0;
+    const engine = createEngine(vi.fn(({ signal }) => {
+      calls += 1;
+      if (calls === 1) return new Promise<{ text: string }>((resolve) => { releasePartial = resolve; });
+      finalSignal = signal;
+      return new Promise<{ text: string }>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }));
+    const app = createSpeechApp(engine);
+    await createSession(app);
+    await app.request("/api/speech/stt/sessions/turn-1/audio", {
+      method: "POST", headers: { "content-type": "audio/webm" }, body: new Uint8Array([1]),
+    });
+    const partial = app.request("/api/speech/stt/sessions/turn-1/partial", { method: "POST" });
+    await vi.waitFor(() => expect(calls).toBe(1));
+    const finish = app.request("/api/speech/stt/sessions/turn-1/finish", { method: "POST" });
+    await vi.waitFor(() => expect(finalSignal).toBeDefined());
+    releasePartial({ text: "Stale" });
+    expect((await partial).status).toBe(502);
+    await app.request("/api/speech/stt/sessions/turn-1", { method: "DELETE" });
+    expect(finalSignal?.aborted).toBe(true);
+    expect((await finish).status).toBe(502);
   });
 
   it("streams audio to a live recognizer and serves its latest hypothesis as the interim transcript", async () => {

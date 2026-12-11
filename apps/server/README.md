@@ -40,7 +40,9 @@ Whisper.cpp is used because its self-hosted multilingual models provide a
 privacy-preserving server-side path and support Dutch without binding Sodalis
 to a hosted speech API. Its HTTP interface returns only a final transcript;
 the speech API derives replaceable interim transcripts by re-transcribing the
-growing audio snapshot, and does not synthesize confidence values. Streaming
+growing audio snapshot, and does not synthesize confidence values. A successful
+snapshot `/partial` response includes `X-Sodalis-Audio-Bytes`, the number of
+encoded session bytes in that particular snapshot. Streaming
 engines (Azure STT) instead receive each audio chunk as it arrives: the speech
 API converts WebM/Opus to 16 kHz PCM with FFmpeg, `/partial` returns the
 recognizer's latest hypothesis without new recognition, and session creation

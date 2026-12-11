@@ -311,6 +311,7 @@ export class ServerSpeechToTextProvider implements SpeechToTextProvider {
     let firstAudioAt: number | undefined;
     let lastPartialAt: number | undefined;
     let partialPromise: Promise<void> | undefined;
+    let partialController: AbortController | undefined;
     let reportedFirstPartial = false;
     let pollTimer: ReturnType<typeof setInterval> | undefined;
     const stopPolling = () => {
@@ -320,9 +321,11 @@ export class ServerSpeechToTextProvider implements SpeechToTextProvider {
     const requestPartial = () => {
       if (partialPromise || finished || cancelled) return;
       lastPartialAt = now();
+      const controller = new AbortController();
+      partialController = controller;
       partialPromise = (async () => {
         const response = await fetcher(`${sessionEndpoint}/partial`, {
-          method: "POST", signal: config.signal,
+          method: "POST", signal: controller.signal,
         });
         const result = await readJson(response);
         if (!response.ok) throw errorFromResponse(response, result);
@@ -339,18 +342,20 @@ export class ServerSpeechToTextProvider implements SpeechToTextProvider {
           }
         }
       })().catch((error: unknown) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted && !cancelled) {
           const normalized = error instanceof Error ? error : new Error(String(error));
           if (onPartialError) onPartialError(normalized);
           else console.error("Interim speech recognition failed:", normalized);
         }
       }).finally(() => {
         partialPromise = undefined;
+        if (partialController === controller) partialController = undefined;
       });
     };
     const cancelOnAbort = () => {
       if (cancelled) return;
       cancelled = true;
+      partialController?.abort(config.signal.reason);
       stopPolling();
       queue.close(
         config.signal.reason ??
@@ -405,9 +410,9 @@ export class ServerSpeechToTextProvider implements SpeechToTextProvider {
         ensureActive();
         finished = true;
         stopPolling();
+        partialController?.abort();
         const speechEndedAtMs = speechEndTimestampMs ?? now();
         try {
-          await partialPromise;
           ensureNotAborted();
           const finishResponse = await fetcher(
             `${path}/${encodeURIComponent(config.sessionId)}/finish`,

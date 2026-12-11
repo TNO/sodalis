@@ -304,10 +304,11 @@ explicitly and is never replaced by another one.
 - **Current behaviour.** Sodalis re-transcribes the growing snapshot at most
   every 1.5 s. Measured against that, Parakeet keeps up and Whisper Small
   does not.
-- **`finish` waits for an in-flight partial.** This explains most of
-  Parakeet's ~1 s final latency in the live-caption test, against about
-  0.6–0.9 s in batch. Cancelling that partial when speech ends should close
-  the gap; this is tracked in task 0042.
+- **`finish` and an in-flight partial.** The client now aborts its partial
+  request and the API starts the final request without waiting. The Parakeet
+  service cannot interrupt inference already executing and serializes
+  recognition with a lock, so the final inference can still wait behind it.
+  The remaining engine-level problem is tracked in task 0042.
 - **Rewrites.** About a quarter to a third of Parakeet's caption updates
   rewrite earlier words. Nemotron never did, but it shows its first caption
   later and is less accurate.
@@ -321,6 +322,49 @@ explicitly and is never replaced by another one.
   30 s, so such an utterance fails. Azure instead stops sending audio after
   30 s and returns the transcript so far. Whisper.cpp has no such limit in
   Sodalis: a 44 s recording with three distinct passages returned all three.
+
+### Longer synthetic Dutch replay (2026-12-11)
+
+For task 0042, a locally generated 20.52 s Dutch utterance (macOS `say`,
+Xander at 180 words/minute) was replayed once clean and once with seeded
+pink noise mixed at about 17 dB overall signal-to-noise ratio. This is one
+synthetic voice and one passage, **not** a representative corpus or a real
+continuous-microphone test. No recordings were sent to a cloud provider.
+The host was an Apple M4 Max running macOS 27.2.1; the isolated Parakeet
+image `f4fb3b6dddff`, sherpa-onnx 1.13.8, ran in a Podman 6.2.1 VM
+allocated 8 GiB alongside the existing local stack.
+
+The local API replay used `scripts/stt-live-captions.ts`, with 200 ms WebM
+byte-proportional chunks and 1.5 s polling. The API reports the exact encoded
+snapshot length; caption lag is the response time minus the duration FFmpeg
+could decode from that prefix. It is an estimate, not word alignment or
+microphone-to-screen latency. Values are milliseconds; p90 uses the
+nearest-rank method.
+
+| Replay | First caption | Median lag | p90 lag | Final latency | Rewrites / updates |
+|---|---:|---:|---:|---:|---:|
+| Clean | 1,729 | 427 | 712 | 910 | 3 / 10 |
+| Pink noise | 1,639 | 483 | 705 | 916 | 3 / 10 |
+
+These are individual runs, not a noise-robustness comparison. The script's
+simple word splitting counts `eruitziet` and `eruit ziet` differently, so
+its WER is not used to rank providers here. Private references and number
+normalisation remain unresolved.
+
+To isolate contention, three sequential pairs sent the clean WAV directly
+to the same local recognizer. An uninterrupted request took 872, 796 and
+818 ms; when an earlier request was aborted after 100 ms, the next request
+took 1,485, 1,437 and 1,506 ms. Request cancellation did not stop the
+running model behind the service lock. These timings are not browser
+measurements, but demonstrate that aborting HTTP alone does not satisfy the
+no-wait requirement. A preemptible or independently scheduled inference path
+needs a resource and safety evaluation before changing the default engine.
+
+The 30B model below is not real-time streaming; existing small-model evidence
+also shows a Dutch accuracy tradeoff. Neither establishes that another engine
+is needed for real continuous speech. That decision remains open pending
+representative long, noisy, continuous-microphone measurements and reference
+normalisation.
 
 ### Azure
 
@@ -354,6 +398,66 @@ explicitly and is never replaced by another one.
   at least as accurate here. Offer Azure as the opt-in choice where steady,
   near-instant captions matter more and cloud processing is acceptable.
 
+### Addendum: NVIDIA Nemotron-3.5-Transcribe-30B-A4B (desk review, 2026-12-11)
+
+Requested for task 0042. **Documentation review only**: first-party sources
+(model card and the SGLang-Omni cookbook the card links to). No weights were
+downloaded and no inference or audio transmission was done. Nothing here was
+measured by Sodalis. Card:
+[model card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B)
+(raw text read at revision `c889ab03`, last modified 2026-12-04, per the
+[HF API](https://huggingface.co/api/models/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B)).
+
+**Not the model compared above.** The Nemotron 3.5 streaming model in the
+tables above is a small streaming ASR; the Hugging Face listing shows a
+separate [nemotron-3.5-asr-streaming-0.6b](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b)
+(assumed, not confirmed, to be the one evaluated; this document does not
+link it). The 30B model is a different, offline speech-LLM.
+
+| Item | Claim | Source |
+|---|---|---|
+| Release | 2026-10-28 on build.nvidia.com, GitHub (NeMo Speech), Hugging Face, NGC | [card, Release Date](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B#release-date) |
+| Size | 34B total, 4.3B active (incl. audio encoder); Mamba-2/Transformer hybrid MoE speech-augmented LLM; BF16, plus FP8 and NVFP4 variants | [card, Model Summary](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B#model-summary) |
+| Dutch | Listed: ASR, translation, code-switching, quality "Leading" (NVIDIA's label) | [card, language matrix](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B#language-support-matrix) |
+| Dutch WER (NVIDIA-reported) | FLEURS 3.75, CoVoST2 5.10; multilingual leaderboard Dutch FLEURS 3.94, Common Voice 5.49, MLS 8.45 | [card, Benchmark Results](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B#benchmark-results) |
+| Streaming | **Offline model.** Card: "Internal audio chunking does not make it a real-time streaming ASR service." Recordings up to 1 h | [card, Prompt Guide](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B#prompt-guide) |
+| Streaming (serving) | SGLang-Omni `stream=true` emits text deltas over SSE, but the server encodes the whole uploaded file first: "not live PCM streaming"; `/v1/realtime` is outside the integration | [SGLang-Omni cookbook](https://sgl-project.github.io/sglang-omni/cookbook/nemotron_transcribe.html) |
+| Deployment | Reference: 1x H100 80 GB with vLLM 0.32.0 and NeMo Speech. Listed GPUs: A100, H100/H200, L40S, B200, GB200/GB300, DGX Spark, Jetson Thor, RTX 5090 (NVFP4), RTX PRO 6000. Linux; Windows via WSL2; GGML also native Windows. No CPU-only path is documented ("optimized to run on NVIDIA GPU-accelerated systems") | [card, Software Integration](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B#software-integration) |
+| Throughput | English batch RTFx about 410 (MTP2) on one H100, BF16; "not a single-request latency estimate". NIM figure: 30 s clip in 0.13 s on RTX PRO 6000 with NVFP4 + DFlash2, but those optimizations are "not yet part of the open-source release"; the open vLLM path is "expected to be roughly two times slower" | [card, Efficiency](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B#efficiency) |
+| License | OpenMDW-1.1; card says "ready for commercial or non-commercial use" | [card, License](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B#license--terms-of-use), [OpenMDW 1.1](https://openmdw.ai/license/1-1/) |
+| Availability | Public, not gated (HF API `gated: false`); also NGC and a hosted NIM / Hugging Face demo space | [HF API](https://huggingface.co/api/models/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B), [card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B#release-date) |
+| Known failure modes | Substitutions, deletions, repetitions, hallucinated speech, wrong language choice; targeted testing recommended | [card, Technical Limitations](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B) |
+
+**Relative to Sodalis, Parakeet and the compared Nemotron streaming model
+(analysis, unmeasured):**
+
+- **Live captions: poor fit by design.** It has no incremental-audio
+  interface. Repeated snapshots might provide partial captions but their
+  latency and revisions are unmeasured; the smaller streaming model showed
+  about 0.2 s caption lag and no rewrites in the earlier experiment.
+- **Final-transcript accuracy: unverified.** NVIDIA's Dutch
+  WERs use FLEURS/CoVoST2/MLS, not our private clips, and its Open ASR
+  leaderboard comparison names Parakeet-TDT-0.6B-v3 only on long-form English
+  (13.37 vs 10.98 WER), not Dutch. No like-for-like Dutch number against
+  Parakeet or Whistle exists. Our MLS subset is a different slice than
+  the card's MLS figure. *Comparison unmeasured.*
+- **Deployment: does not fit the CPU Compose stack.** The vendor documents
+  NVIDIA GPU deployment and a 34B checkpoint (size on disk and VRAM per
+  precision not verified). Parakeet and the previously measured small
+  streaming model ran on laptop CPU. No 30B inference was exercised here.
+- **License: needs review.** OpenMDW-1.1 differs from Parakeet's CC BY 4.0.
+  We have not reviewed its terms; this is a gate before any integration
+  (see Open items).
+- **Privacy/cloud:** self-hostable, so no cloud is required, but the hosted
+  demo and NIM were not used.
+
+**Evidence limitations:** vendor-reported benchmarks only; card dated
+2026-10 and may change; the card's throughput/latency figures come from
+NVIDIA's unreleased optimized NIM stack; no Dutch live/streaming evidence;
+card lists "Dutch ... multispeaker ASR" as not supported ("—"). A
+spot-check on our private clips would require GPU hardware and an explicit
+decision about running the 34B weights, neither done here.
+
 ### Licensing and deployment
 
 - **Parakeet:** attribution is required for the CC BY 4.0 weights.
@@ -371,8 +475,9 @@ explicitly and is never replaced by another one.
   clips was run only once.
 - **Reference errors.** Typos and number formatting in the private
   references make absolute WER unreliable at the level of a few points.
-- **Short clips** (3.6–18 s) favour re-transcription; longer and noisier
-  utterances are untested.
+- **Limited long/noisy evidence.** The original clips were 3.6–18 s; the
+  later 20.52 s clean/noisy replay uses one synthetic voice and passage.
+  Real long, noisy and continuous-microphone utterances remain untested.
 - **Simulated live timing.** Live-caption timing excludes real browser
   capture, encoding, upload, and model lookahead.
 - **Concurrent load.** The private-clip measurements ran alongside the main
