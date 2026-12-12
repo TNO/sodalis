@@ -169,7 +169,9 @@ overall limit and individual reads retain their four-second limit.
 
 The entity catalogue precedes collection times, replay clock and current
 observations in the prompt so an unchanged prefix can be reused by an
-OpenAI-compatible provider that supports prefix caching. This is not a
+OpenAI-compatible provider that supports prefix caching. The active desktop
+app is untrusted context after the household data rather than part of a tool
+schema, so changing apps alone does not change that schema. This is not a
 guarantee: earlier tool schemas, model templates, profile changes, eviction
 and provider settings affect cache hits. Pi sessions remain per-workflow.
 Sodalis does not proactively prefill the model: desktop action schemas are not

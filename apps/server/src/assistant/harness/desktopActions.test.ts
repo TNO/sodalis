@@ -29,4 +29,13 @@ describe("desktop actions exposed to the companion", () => {
     await generic.execute("id", { id: "mail.send", arguments: { uniqueMailField: "test" } }, undefined, undefined, undefined as never);
     expect(request).toHaveBeenCalledWith({ id: "mail.send", arguments: { uniqueMailField: "test" } }, undefined);
   });
+
+  it("keeps dynamic app context out of the tool schema", () => {
+    const request = vi.fn(async () => ({ status: "completed" as const, message: "OK" }));
+    const base: DesktopActionSession = { request, availableActions: [] };
+    const first = createDesktopActionTool({ ...base, appContext: { appId: "mail", appName: "Mail" } });
+    const second = createDesktopActionTool({ ...base, appContext: { appId: "calendar", appName: "Calendar" } });
+    expect(first.description).toBe(second.description);
+    expect(first.description).not.toContain("Mail");
+  });
 });

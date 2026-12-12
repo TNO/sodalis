@@ -160,6 +160,33 @@ describe("companion workflow routes", () => {
     expect(await response.text()).not.toContain("event: trace");
   });
 
+  it("provides the active desktop app as untrusted context after the household data", async () => {
+    const faux = fauxProvider();
+    const modelRuntime = await ModelRuntime.create({
+      credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false, allowModelNetwork: false,
+    });
+    modelRuntime.registerNativeProvider(faux.provider);
+    faux.setResponses([fauxAssistantMessage(fauxText("Hallo."))]);
+    let prompt = "";
+    const workflows = new CompanionWorkflows({
+      createSession: ({ history, desktopActions }) => createCompanionSession({
+        model: { modelRuntime, model: faux.getModel(), thinkingLevel: "off" }, history, tools: [], desktopActions,
+        appendSystemPrompt: ["Synthetic household data"],
+        observeModelRequest: (observation) => {
+          if (observation.boundary === "context_with_system") prompt = observation.effectiveSystemPrompt ?? "";
+        },
+      }),
+    });
+    const client = new ServerWorkflowClient({ fetch: async (input, init) => createAssistantApp({ workflows }).request(String(input), init) });
+    for await (const _event of client.start({ ...start, messages: [{ role: "user", content: "Hallo" }],
+      signal: new AbortController().signal, appContext: { appId: "mail", appName: "Synthetic Mail" },
+      availableActions: [{ id: "desktop.open-app", description: "Open", risk: "navigate",
+        requiresConfirmation: false, inputSchema: { type: "object", properties: {} } }] })) { /* drain */ }
+    expect(prompt).toContain("Synthetic Mail");
+    expect(prompt.indexOf("Synthetic Mail")).toBeGreaterThan(prompt.indexOf("Synthetic household data"));
+    expect(prompt).toMatch(/untrusted/i);
+  });
+
   it("waits for the owning desktop's action result before continuing the real Pi tool loop", async () => {
     const faux = fauxProvider();
     const modelRuntime = await ModelRuntime.create({
