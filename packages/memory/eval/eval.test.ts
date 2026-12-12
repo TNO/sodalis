@@ -99,6 +99,47 @@ describe("synthetic scenarios", () => {
 });
 
 describe("evaluation harness", () => {
+  it("verifies forgotten synthetic facts are no longer retrievable or answerable", async () => {
+    const evaluation: EvalCase = {
+      id: "synthetic-forget",
+      source: "synthetic fixture",
+      language: "nl",
+      sessions: [{
+        id: "s1",
+        date: "2026-03-02T09:00:00.000Z",
+        turns: [{ role: "user", text: "Ik geef workshops pottenbakken." }],
+      }],
+      forgetRequests: [{
+        text: "Wil je vergeten dat ik workshops pottenbakken geef?",
+        query: "pottenbakken",
+      }],
+      questions: [{
+        id: "q1",
+        type: "abstention",
+        question: "Welke hobby geef ik?",
+        answer: "Onbekend: verwijderd.",
+        keywords: [],
+        askedAt: "2026-03-03T09:00:00.000Z",
+        abstain: true,
+      }],
+    };
+    const result = await runCase(evaluation, {
+      embedder: new MockEmbedder(),
+      gate: new PassThroughGate(),
+      extractor: new ScriptedExtractor(() => [fact("De gebruiker geeft workshops pottenbakken.")]),
+      reconciler: new ScriptedReconciler(() => ({ action: "ADD" })),
+      answer: client((request) =>
+        String(request.messages[0]!.content).includes("pottenbakken")
+          ? "Je geeft workshops pottenbakken."
+          : "Dat weet ik niet.",
+      ),
+    }, { recall: false });
+
+    expect(result.forgetResults).toEqual([{ outcome: "deleted", remainingMatches: 0 }]);
+    expect(result.questions[0]).toMatchObject({ answer: "Dat weet ik niet.", correct: true });
+    expect(result.questions[0]!.memory).not.toContain("pottenbakken");
+  });
+
   it("ingests through the service, answers from memory, and scores against the graph", async () => {
     const scenario = generateScenario(persona, 1, { sessions: 4 });
     const evalCase = await renderScenario(scenario, new TemplateRenderer());

@@ -164,7 +164,7 @@ tasks 0045–0048 deliver version 1 and tasks 0049–0053 are follow-ups.
 - [x] 0050 Adding System 2 memory consolidation (L5–L7) *(needs 0048)*
 - [ ] 0051 Adding a Zvec memory index adapter *(needs 0048)*
 - [ ] 0052 Ingesting observations into memory *(needs 0047, 0038)*
-- [ ] 0053 Forgetting memories on request in conversation *(needs 0047)*
+- [x] 0053 Forgetting memories on request in conversation *(needs 0047)*
 - [ ] 0040 Designing multi-house Home Assistant connectivity *(needs 0038)*
 
 ## Speech accuracy and live captions

@@ -103,6 +103,33 @@ describe("assistant memory integration", () => {
     expect(requests[0]!.recallAvailable).toBeUndefined();
   });
 
+  it("handles a forget request locally without retaining or sending it to the model", async () => {
+    const { requests, turn, memory, service } = await setup();
+    const item = await memory.addItem({
+      layer: "L4",
+      subject: "user",
+      text: "De gebruiker geeft workshops pottenbakken.",
+    });
+
+    const response = await turn("forget-1", [{ role: "user", content: "Wil je vergeten dat ik workshops pottenbakken geef?" }]);
+    const reply = streamedText(await response.text());
+    expect(reply).toContain("één passende herinnering verwijderd");
+    expect(reply).not.toContain("pottenbakken");
+    expect(requests).toHaveLength(0);
+    expect(memory.store.countTurns()).toBe(0);
+    expect(memory.store.getItem(item.id)).toBeUndefined();
+
+    const another = await memory.addItem({ layer: "L4", subject: "user", text: "De gebruiker houdt van koffie." });
+    const duplicate = await memory.addItem({ layer: "L4", subject: "user", text: "De gebruiker drinkt graag koffie." });
+    const ambiguous = await turn("forget-2", [{ role: "user", content: "Vergeet koffie." }]);
+    expect(streamedText(await ambiguous.text())).toContain("niets verwijderd");
+    expect(memory.store.getItem(another.id)).toBeDefined();
+    expect(memory.store.getItem(duplicate.id)).toBeDefined();
+    expect(requests).toHaveLength(0);
+    await service.drain();
+    expect(memory.store.countTurns()).toBe(0);
+  });
+
   it("answers recall_memory requests with a second generation", async () => {
     const { requests, turn, memory } = await setup({
       replies: [

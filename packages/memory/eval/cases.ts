@@ -89,6 +89,8 @@ export interface EvalCase {
   readonly questions: readonly EvalQuestion[];
   /** Ground-truth events by id (synthetic sets only). */
   readonly events?: Readonly<Record<string, PlantedEvent>>;
+  /** Synthetic forget commands applied after ingest, before the questions. */
+  readonly forgetRequests?: readonly { readonly text: string; readonly query: string }[];
 }
 
 /** Lowercases and strips accents and punctuation for keyword matching. */
