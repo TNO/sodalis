@@ -97,3 +97,34 @@ Either:
 - At 18:00 local the same day the stove is on (1500 W during the 17:30–18:35
   lapse).
 - A TV reading of 1 W is reported as standby or off, never on.
+
+## CR-4: Wall-clock-aligned, real-time simulation
+
+### Motivation
+
+Sodalis needs a simulated household whose clock follows the current local date
+and time. The existing replay opens on an immutable historical dataset and
+advances through acknowledged interaction batches; `open_session` has no
+start-time option and the exposed tools have no wall-clock synchronization
+or arbitrary clock-seek operation. Merely substituting the wall clock in
+Sodalis would misrepresent historical observations and agenda entries as
+current.
+
+### Proposed contract
+
+Provide an explicit real-time simulation mode that aligns the scenario to a
+specified current instant and household timezone, advances with elapsed real
+time, and makes observations, weather and agenda consistently available at
+that same simulation clock. Distinguish generated synthetic dates from their
+original source dates, and define daylight-saving transitions, restart and
+end-of-scenario behavior. Preserve the existing deterministic replay mode.
+
+### Acceptance examples
+
+- On startup, the reported simulation instant corresponds to the current
+  instant and its configured household timezone.
+- After one minute of real time, the clock and available observations advance
+  by one minute without an operator acknowledging an interaction batch.
+- Sensor and agenda queries use the same clock, never return future data, and
+  do not label unrelated historical records as present-day observations.
+- Existing fixed-date replays remain reproducible and unchanged.
