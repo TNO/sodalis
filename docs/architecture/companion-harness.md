@@ -122,11 +122,11 @@ Compaction remains disabled. Conversational forgetting remains separate.
 
 ### Household startup context (0119)
 
-With the Home Simulator bridge configured, new sessions receive a complete
-available structured snapshot: entity details/properties (including all
+With the Home Simulator bridge configured, new sessions receive a structured
+snapshot: entity details/properties (including all
 available synthetic resident fields and supplied topology), directly grounded
-room/sensor groupings, latest observed values/timestamps, today's agenda, and
-weather observations. Entity detail and agenda/weather pages are followed.
+room/sensor relationships, latest observed values/timestamps, today's agenda,
+and weather observations. Entity detail and agenda/weather pages are followed.
 Unavailable, incomplete and conflicting sources are labelled; a collection
 timestamp never makes an old observation current. Unknown room relationships
 stay unresolved rather than becoming an invented floor plan.
@@ -141,16 +141,43 @@ Missing, invalid or offset-less agenda starts remain visible separately as
 `unassignedCalendar`, not as today's events; the calendar is marked incomplete.
 
 The context renderer checks a conservative UTF-8-byte token bound against the
-model budget after tool/history/output reservations. When the original layout
-does not fit, it uses compact property tuples and expandable IRI prefixes
-without dropping source facts; room and sensor relationships remain in the
-source sections rather than repeated groupings. If that still exceeds the
-budget, session creation fails explicitly. Host-requested
+model budget after tool/history/output reservations. It uses compact entity and
+property tuples, expandable IRI prefixes and reversible codes for property
+kinds. Matching label and type triples are represented by their entity fields
+and explicit occurrence counts instead of being repeated. A label identical to
+the URI is also represented once. Complete geometry, dataset, data-service and external-data
+reference details are deferred when an entity has only those known technical
+types and its ID fits the lookup tool. Their exact IDs remain in the snapshot;
+null properties explicitly direct the model to `get_context` for details.
+Partial technical details and entities with other types remain inline, as do
+resident profiles, topology and current observations. If the context exceeds
+the budget, session creation fails explicitly. Host-requested
 continuation can refresh the entire addendum via `refreshCompanionContext`;
 old addenda are replaced, not accumulated. Simulator tools reread the clock
 and invalidate cached results when it advances, allowing fresh queries during
 long conversations. The older bounded catalogue remains available for replay
 evaluation, but is no longer the production startup snapshot.
+
+For each snapshot, the adapter discovers the current entity list and tries a
+bounded paged ontology read for their complete properties. It checks for blank
+nodes, validates the pages and falls back to individual `get_context` reads
+when the bulk representation cannot preserve the source. It does not reuse
+resident profiles or a household catalogue across snapshots: current data is
+read again, including after profile changes and before continuation. Readings,
+weather and calendar are also refreshed. A snapshot has a 30-second default
+overall limit and individual reads retain their four-second limit.
+
+The entity catalogue precedes collection times, replay clock and current
+observations in the prompt so an unchanged prefix can be reused by an
+OpenAI-compatible provider that supports prefix caching. The active desktop
+app is untrusted context after the household data rather than part of a tool
+schema, so changing apps alone does not change that schema. This is not a
+guarantee: earlier tool schemas, model templates, profile changes, eviction
+and provider settings affect cache hits. Pi sessions remain per-workflow.
+Sodalis does not proactively prefill the model: desktop action schemas are not
+known until a workflow starts, and provider-managed cache retention and
+deletion are not controlled by Sodalis. Model-provider caches may retain
+sensitive context; deployment and deletion policy must account for that.
 
 Upstream capability requests, if the selected dataset lacks the needed data:
 provide explicit room/connection and sensor-placement properties; full
