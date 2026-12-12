@@ -85,6 +85,25 @@ function errorResponse(
   return context.json({ error: message }, status);
 }
 
+function forgetResponse(sessionId: string, turnId: string, message: string): Response {
+  const reply = JSON.stringify({
+    text: message,
+    affect: { expression: "neutral", valence: 0, arousal: 0.1, intensity: 0.1 },
+    interruptible: true,
+  });
+  return new Response(
+    `data: ${JSON.stringify({ sessionId, turnId, sequence: 0, text: reply })}\n\n`,
+    {
+      headers: {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        "x-sodalis-session-id": sessionId,
+        "x-sodalis-turn-id": turnId,
+      },
+    },
+  );
+}
+
 export function createAssistantApp(options: AssistantAppOptions = {}) {
   const maxConcurrentRequests = options.maxConcurrentRequests ?? 4;
   if (!Number.isInteger(maxConcurrentRequests) || maxConcurrentRequests < 1) {
@@ -171,6 +190,17 @@ export function createAssistantApp(options: AssistantAppOptions = {}) {
     }
     if (activeRequests >= maxConcurrentRequests) {
       return errorResponse(context, "Assistant is at capacity.", 503);
+    }
+
+    const forgetOutcome = await options.memory?.forgetRequest(messages.at(-1)!.content, context.req.raw.signal);
+    if (forgetOutcome) {
+      const message = {
+        deleted: "Ik heb één passende herinnering verwijderd.",
+        not_found: "Ik heb geen passende herinnering gevonden en niets verwijderd.",
+        ambiguous: "Welke herinnering bedoel je? Ik heb niets verwijderd.",
+        inactive: "Het geheugen staat uit; ik heb niets gewijzigd.",
+      }[forgetOutcome];
+      return forgetResponse(sessionId, turnId, message);
     }
 
     const abortController = new AbortController();

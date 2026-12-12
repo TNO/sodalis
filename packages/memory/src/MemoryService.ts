@@ -44,6 +44,35 @@ export interface ObservationInput {
   readonly createdAt?: string;
 }
 
+export type ForgetOutcome = "deleted" | "not_found" | "ambiguous" | "inactive";
+
+const FORGET_REQUEST =
+  /^\s*(?:(?:please|can you|could you|wil je|kun je|kan je|zou je)\s+)?(?:forget|delete|remove|vergeet|vergeten|wis|wissen|verwijder|verwijderen)\b(?!\s+(?:not|niet)\b)([\s\S]*)$/iu;
+const FORGET_FILLER = new Set(
+  "a an about after all also and are be by can could dat de dit doe do from graag het i ik in is je me mijn of please the this to uit van was wil with would you jouw geheugen memory".split(
+    " ",
+  ),
+);
+
+function forgetQuery(text: string): string | undefined {
+  const match = FORGET_REQUEST.exec(text);
+  if (!match) return undefined;
+  return (match[1] ?? "")
+    .replace(/\b(?:that\s+i|that\s+my|dat\s+ik|dat\s+mijn)\b/giu, " ")
+    .replace(/\b(?:from\s+my\s+memory|from\s+memory|uit\s+(?:je|mijn)\s+geheugen)\b/giu, " ")
+    .trim();
+}
+
+function contentWords(text: string): Set<string> {
+  return new Set(
+    (text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+      .map((word) => word.length > 5 && word.endsWith("en") ? word.slice(0, -2) : word)
+      .map((word) => word.length > 4 && word.endsWith("s") ? word.slice(0, -1) : word)
+      .map((word) => word.length > 4 && word.endsWith("t") ? word.slice(0, -1) : word)
+      .filter((word) => word.length > 2 && !FORGET_FILLER.has(word)),
+  );
+}
+
 const DUTCH = /\b(de|het|een|ik|je|jij|niet|wel|ook|mijn|morgen|vandaag|graag|dochter|zoon)\b/giu;
 const ENGLISH = /\b(the|a|an|i|you|not|also|my|tomorrow|today|please|daughter|son)\b/giu;
 
@@ -149,6 +178,7 @@ export class MemoryService {
    */
   recordUserTurn(input: TurnInput): Turn | undefined {
     if (!this.active()) return undefined;
+    if (forgetQuery(input.text) !== undefined) return undefined;
     const existing = this.store.findTurn(input.sessionId, input.turnId, "user");
     if (existing) return existing;
     const { text, found } = redactCredentials(input.text);
@@ -166,6 +196,35 @@ export class MemoryService {
       this.queue.enqueue("turn", {}, turn.id);
       return turn;
     });
+  }
+
+  /**
+   * Handles an explicit forget command without storing its text. Deletes only
+   * when one candidate has a clearly stronger lexical match than the rest.
+   */
+  async forgetRequest(text: string, signal?: AbortSignal): Promise<ForgetOutcome | undefined> {
+    const query = forgetQuery(text);
+    if (query === undefined) return undefined;
+    if (!this.active()) return "inactive";
+    const queryWords = contentWords(query);
+    if (queryWords.size === 0) return "ambiguous";
+
+    const candidates = await this.memory.search(query, { limit: 20 });
+    signal?.throwIfAborted();
+    const ranked = candidates
+      .map(({ item }) => {
+        const itemWords = contentWords(`${item.subject} ${item.text}`);
+        const overlap = [...queryWords].filter((word) => itemWords.has(word)).length;
+        return { id: item.id, score: overlap / queryWords.size };
+      })
+      .filter((candidate) => candidate.score >= 0.75)
+      .sort((left, right) => right.score - left.score || left.id - right.id);
+
+    const best = ranked[0];
+    if (!best) return "not_found";
+    if (ranked[1] && best.score - ranked[1].score < 0.25) return "ambiguous";
+    signal?.throwIfAborted();
+    return this.memory.deleteItem(best.id, "conversational-forget") ? "deleted" : "not_found";
   }
 
   /** Stores an assistant turn as L1. Assistant text is context only, never a fact source. */
