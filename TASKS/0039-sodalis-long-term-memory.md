@@ -1,6 +1,6 @@
 # 0039 Building Sodalis long-term memory
 
-Status: open
+Status: in_progress
 Priority: high
 Subsystem: assistant
 Depends on: 0031, 0034
@@ -99,3 +99,11 @@ inside the Sodalis AI service, not in a direct Ollama or Azure integration.
 - 2026-10-27 Copilot: Added cross-topic
   [personal-assistant memory and embodiment research](../docs/evaluations/personal-assistant-memory-and-embodiment.md).
   Research only; no implementation or acceptance-criteria status changed.
+- 2026-12-11 Copilot: Starting work on the missing user-facing memory
+  explanation/consent and inspection/correction/deletion controls. Use only
+  local synthetic simulation data; preserve the existing consent boundary.
+- 2026-12-12 Copilot: Added the desktop memory explanation, separate memory
+  and health consent controls, retention selector, and inspect/correct/delete
+  controls for memories and transcripts. The controls use existing local API
+  routes and surface errors. This umbrella remains in progress pending the
+  remaining memory tasks, including 0048 and 0052.

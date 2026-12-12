@@ -80,6 +80,7 @@ export function registerMemoryRoutes(app: Hono, options: MemoryRoutesOptions): v
   app.get("/api/memory/status", (context) =>
     context.json({
       active: service.active(),
+      consentRequired: service.consentRequired,
       consent: Object.fromEntries(
         CONSENT_KINDS.map((kind) => {
           const record = store.consent(kind);
@@ -105,6 +106,9 @@ export function registerMemoryRoutes(app: Hono, options: MemoryRoutesOptions): v
       (body.policyVersion !== undefined && (typeof body.policyVersion !== "string" || body.policyVersion.length > 64))
     ) {
       return context.json({ error: "Consent requires kind (memory or health) and granted." }, 400);
+    }
+    if (kind === "memory" && body.granted === false && !service.consentRequired) {
+      return context.json({ error: "Memory is configured to remain active without consent." }, 409);
     }
     const record = store.recordConsent(kind as ConsentKind, body.granted, (body.policyVersion as string | undefined) ?? "1");
     return context.json({ kind: record.kind, granted: record.granted, at: record.recordedAt });

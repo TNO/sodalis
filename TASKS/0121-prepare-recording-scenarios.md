@@ -1,6 +1,6 @@
 # 0121 Prepare the recording scenarios
 
-Status: in_progress
+Status: blocked
 Priority: high
 Subsystem: desktop, assistant, home
 Depends on: 0077, 0118, 0119, 0120
@@ -21,15 +21,15 @@ solely because a lower-level unit test passes.
   scenario through the configured reactive engine and avatar, with real
   source mappings and an advancing simulation clock. Preserve occupancy
   guards, cancellation and notification-only authority.
-- [ ] Read and compose synthetic mail through the assistant with the
+- [x] Read and compose synthetic mail through the assistant with the
   relevant message or draft visible in the desktop. No real mail account
   or message delivery is needed.
-- [ ] Exercise appointment creation through the local Aster Calendar,
+- [x] Exercise appointment creation through the local Aster Calendar,
   including the existing user confirmation and visible result.
 - [ ] Prepare a repeatable available temperature reading and verify the
   real local model gives a grounded answer. Rehearse speech, avatar,
   microphone and timing for all journeys.
-- [ ] Integrate the current work with the latest main without losing
+- [x] Integrate the current work with the latest main without losing
   existing changes; document setup and realistic remaining limitations.
 
 ## Implementation Notes
@@ -95,3 +95,17 @@ solely because a lower-level unit test passes.
   earlier uncommitted prepared-session and memory changes; preserve them.
   Main has newer overlapping changes. Integration and its required full
   gates remain outstanding; do not mark the task done or overwrite changes.
+- 2026-12-12: Preserved the session work in checkpoint commit `856a9e8` and
+  resolved the current main merge. The main-branch memory settings assumed
+  consent controlled activation; this was false in the local always-on mode.
+  The status API now reports the policy, rejects ineffective deactivation,
+  and the UI accurately displays the active state while allowing independent
+  health consent. The local model named the temperature source as simulated
+  once the guidance was placed in the active household-context prompt, but
+  still omitted the date; explicitly asking for it worked. Live speech and
+  microphone rehearsal remain unverified.
+- 2026-12-12: The local Phonon image and model are not available in this
+  environment and no speech service is running. The avatar/microphone and
+  audible speech require a human rehearsal. The synthetic fridge fixture
+  advances with wall time, not the Home Simulator replay clock; CR-4 and
+  CR-5 describe the missing upstream capabilities.

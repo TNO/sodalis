@@ -7,6 +7,10 @@ vi.mock("./avatar/DesktopAvatarOverlay.js", () => ({
   DesktopAvatarOverlay: { view: () => m("div[data-testid=avatar]") },
 }));
 
+vi.mock("./assistant/MemorySettings.js", () => ({
+  MemorySettings: () => ({ view: () => m("div[data-testid=memory-settings]") }),
+}));
+
 describe("desktop and setup pages", () => {
   let root: HTMLElement;
   let DesktopShell: typeof import("./main.js").DesktopShell;

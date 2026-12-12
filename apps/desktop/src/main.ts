@@ -28,6 +28,7 @@ import { MockMailApplication } from "./assistant/MockMailApplication.js";
 import { mountMockMailView } from "./assistant/MockMailView.js";
 import { createConversationTrace } from "./assistant/ConversationTrace.js";
 import { mountConversationTraceApp } from "./assistant/ConversationTraceApp.js";
+import { MemorySettings } from "./assistant/MemorySettings.js";
 import { createSampleNotes } from "./integrations/SampleNotes.js";
 import "mithril-materialized/index.css";
 import "./styles.css";
@@ -72,6 +73,7 @@ export const DesktopShell = () => {
       m.redraw();
     },
   });
+  const memorySettings = MemorySettings();
   const presentation = createAvatarPresentationController({
     onChange: m.redraw,
     onError(error) {
@@ -259,6 +261,7 @@ export const DesktopShell = () => {
               ]),
               m(AvatarChoice, { selection: avatarSelection }),
               m(CompanionSettings, { store: companionPreferences }),
+              m(memorySettings),
               import.meta.env.DEV
                 ? m(AvatarLab, {
                     scene: state.avatarScene,

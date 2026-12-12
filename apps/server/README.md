@@ -813,6 +813,21 @@ to forget, cascading to inferred items that lose their evidence), `search`,
 `about?q=` (what is known about a person or topic), `DELETE transcripts`, and
 `POST observations`, through which trusted sources (by default `home`) add
 observed events. Health details in observations are dropped.
+`status.consentRequired` identifies whether general memory consent controls
+activation. When it is false, rejecting general consent returns HTTP 409
+instead of claiming that always-on memory was disabled.
+
+The desktop's `/setup` page includes a **Geheugen** section that explains what
+is retained before offering separate memory and health-consent controls. In
+always-on development mode the memory control is checked and locked; health
+consent remains independently configurable. It shows the configured
+transcript retention, lets users inspect, correct, and delete active memories,
+and delete transcripts without deleting derived memories. In turn mode, an
+explicit English or Dutch forget command is handled locally before model
+generation: only a clear unique lexical match is hard-deleted; ambiguous
+requests ask for clarification, and the request itself is not stored. The
+Pi workflow retains its existing memory boundary but does not yet use this
+turn-mode command handler.
 
 ## Home Assistant simulator
 

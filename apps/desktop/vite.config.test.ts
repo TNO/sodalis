@@ -37,6 +37,7 @@ describe("Vite API proxies", () => {
     expect(config.server?.proxy).toMatchObject({
       "/api/speech": { target: "http://127.0.0.1:3001" },
       "/api/assistant": { target: "http://127.0.0.1:3002" },
+      "/api/memory": { target: "http://127.0.0.1:3002" },
       "/api/home": { target: "http://127.0.0.1:3003" },
     });
     expect(config.server?.proxy).not.toHaveProperty("/api/email");
@@ -52,6 +53,7 @@ describe("Vite API proxies", () => {
     expect(config.server?.proxy).toMatchObject({
       "/api/speech": { target: "http://127.0.0.1:3001" },
       "/api/assistant": { target: "http://127.0.0.1:4176" },
+      "/api/memory": { target: "http://127.0.0.1:4176" },
       "/api/home": { target: "http://127.0.0.1:4176" },
     });
     expect(config.server?.proxy).not.toHaveProperty("/api/email");

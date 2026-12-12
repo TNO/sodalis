@@ -4,7 +4,7 @@ import type { DecisionGate } from "../src/DecisionGate.js";
 import type { Embedder, EmbedderDescriptor } from "../src/Embedder.js";
 import type { Extractor } from "../src/Extractor.js";
 import { Memory } from "../src/Memory.js";
-import { MemoryService } from "../src/MemoryService.js";
+import { MemoryService, type ForgetOutcome } from "../src/MemoryService.js";
 import type { Reconciler } from "../src/Reconciler.js";
 import {
   formatRecallResult,
@@ -72,6 +72,7 @@ export interface CaseResult {
   /** Answers after System 2 consolidation, when comparing. */
   readonly questionsSystem2?: readonly QuestionResult[];
   readonly consolidation?: ConsolidationReport;
+  readonly forgetResults?: readonly { readonly outcome: ForgetOutcome | undefined; readonly remainingMatches: number }[];
   readonly items: number;
   readonly ingestMs: number;
   readonly embedMs: number;
@@ -231,6 +232,13 @@ export async function runCase(evalCase: EvalCase, roles: EvalRoles, options: Run
         if (turn.role === "user") await service.drain();
       }
     }
+    const forgetResults = options.ingest === false
+      ? undefined
+      : await Promise.all((evalCase.forgetRequests ?? []).map(async ({ text, query }) => {
+          const outcome = await service.forgetRequest(text, options.signal);
+          const remainingMatches = (await memory.search(query, { limit: 20 })).length;
+          return { outcome, remainingMatches };
+        }));
     let consolidation: ConsolidationReport | undefined;
     const consolidate = async () => {
       consolidation = await new Consolidator({
@@ -304,6 +312,7 @@ export async function runCase(evalCase: EvalCase, roles: EvalRoles, options: Run
       questions,
       ...(questionsSystem2 ? { questionsSystem2 } : {}),
       ...(consolidation ? { consolidation } : {}),
+      ...(forgetResults ? { forgetResults } : {}),
       items: memory.store.listItems({ statuses: ["active"], limit: 100_000 }).length,
       ingestMs,
       embedMs: embedder.totalMs,

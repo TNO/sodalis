@@ -1,6 +1,6 @@
 # 0053 Forgetting memories on request in conversation
 
-Status: open
+Status: done
 Priority: medium
 Subsystem: assistant
 Depends on: 0047
@@ -23,3 +23,12 @@ acts on them yet; deletion is only possible through the memory controls
 - Never store the content of the request itself.
 - Add tests and forget cases to the 0048 evaluation (the fact must no longer
   be retrievable or answered).
+
+## Agent Notes
+
+- 2026-12-12 Copilot: Implemented in turn mode using explicit English/Dutch
+  forget commands, a strong unique lexical match, and existing hard-delete
+  semantics (including inferred dependents that lose their evidence).
+  Ambiguous requests ask which memory was meant; unmatched requests delete
+  nothing. The command is not stored or sent to the model. Added package,
+  server, and evaluation behavior coverage using synthetic data.

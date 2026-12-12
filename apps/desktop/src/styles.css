@@ -900,6 +900,137 @@ body {
   cursor: pointer;
 }
 
+.memory-settings {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--shell-border);
+  color: var(--shell-text);
+}
+
+.memory-settings h3,
+.memory-settings h4,
+.memory-settings p {
+  margin: 0;
+}
+
+.memory-settings h3 {
+  font-size: 1.125rem;
+}
+
+.memory-settings h4 {
+  font-size: 1rem;
+}
+
+.memory-settings > p,
+.memory-settings-health p,
+.memory-settings-transcripts p {
+  max-width: 70ch;
+  color: var(--shell-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.memory-settings-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-height: 44px;
+  padding-block: 0.5rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.memory-settings input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.1rem 0 0;
+  accent-color: var(--shell-focus);
+}
+
+.memory-settings-field,
+.memory-settings-item label {
+  display: grid;
+  gap: 0.4rem;
+  color: var(--shell-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.memory-settings select,
+.memory-settings textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--shell-border);
+  border-radius: 7px;
+  background: var(--shell-panel);
+  color: var(--shell-text);
+  opacity: 1;
+  font: inherit;
+}
+
+.memory-settings textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.memory-settings-health,
+.memory-settings-list,
+.memory-settings-transcripts {
+  display: grid;
+  gap: 0.65rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--shell-subtle-border);
+}
+
+.memory-settings-item {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--shell-subtle-border);
+}
+
+.memory-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.memory-settings button {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--shell-border);
+  border-radius: 7px;
+  background: var(--shell-surface);
+  color: var(--shell-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.memory-settings button:hover:not(:disabled) {
+  border-color: var(--shell-focus);
+}
+
+.memory-settings button:disabled,
+.memory-settings select:disabled,
+.memory-settings textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.memory-settings-message[role="alert"] {
+  color: var(--shell-error);
+}
+
+.memory-settings :is(input, select, textarea, button):focus-visible {
+  outline: 2px solid var(--shell-focus);
+  outline-offset: 3px;
+}
+
 .desktop-avatar-layer[data-effective-dock="left"] .avatar-notification-indicator {
   right: auto;
   left: 0.35rem;

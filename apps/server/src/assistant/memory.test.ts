@@ -17,7 +17,7 @@ import {
 const utterance = (text: string) =>
   JSON.stringify({ text, affect: { expression: "neutral", valence: 0, arousal: 0.1, intensity: 0.1 }, interruptible: true });
 
-async function setup(options: { consent?: boolean; replies?: string[]; extractor?: ScriptedExtractor } = {}) {
+async function setup(options: { consent?: boolean; requireConsent?: boolean; replies?: string[]; extractor?: ScriptedExtractor } = {}) {
   const memory = await Memory.open({ path: ":memory:", embedder: new MockEmbedder() });
   const extractor =
     options.extractor ??
@@ -29,6 +29,7 @@ async function setup(options: { consent?: boolean; replies?: string[]; extractor
     gate: new ScriptedGate(() => ({ worthy: 1 })),
     extractor,
     reconciler: new ScriptedReconciler(() => ({ action: "ADD" })),
+    ...(options.requireConsent === undefined ? {} : { requireConsent: options.requireConsent }),
   });
   if (options.consent !== false) memory.store.recordConsent("memory", true, "test");
   const requests: LlmGenerationRequest[] = [];
@@ -104,6 +105,33 @@ describe("assistant memory integration", () => {
     expect(requests[0]!.recallAvailable).toBeUndefined();
   });
 
+  it("handles a forget request locally without retaining or sending it to the model", async () => {
+    const { requests, turn, memory, service } = await setup();
+    const item = await memory.addItem({
+      layer: "L4",
+      subject: "user",
+      text: "De gebruiker geeft workshops pottenbakken.",
+    });
+
+    const response = await turn("forget-1", [{ role: "user", content: "Wil je vergeten dat ik workshops pottenbakken geef?" }]);
+    const reply = streamedText(await response.text());
+    expect(reply).toContain("één passende herinnering verwijderd");
+    expect(reply).not.toContain("pottenbakken");
+    expect(requests).toHaveLength(0);
+    expect(memory.store.countTurns()).toBe(0);
+    expect(memory.store.getItem(item.id)).toBeUndefined();
+
+    const another = await memory.addItem({ layer: "L4", subject: "user", text: "De gebruiker houdt van koffie." });
+    const duplicate = await memory.addItem({ layer: "L4", subject: "user", text: "De gebruiker drinkt graag koffie." });
+    const ambiguous = await turn("forget-2", [{ role: "user", content: "Vergeet koffie." }]);
+    expect(streamedText(await ambiguous.text())).toContain("niets verwijderd");
+    expect(memory.store.getItem(another.id)).toBeDefined();
+    expect(memory.store.getItem(duplicate.id)).toBeDefined();
+    expect(requests).toHaveLength(0);
+    await service.drain();
+    expect(memory.store.countTurns()).toBe(0);
+  });
+
   it("answers recall_memory requests with a second generation", async () => {
     const { requests, turn, memory } = await setup({
       replies: [
@@ -128,6 +156,14 @@ describe("assistant memory integration", () => {
 });
 
 describe("memory API", () => {
+  it("reports when memory is active without requiring general consent", async () => {
+    const { json, memory } = await setup({ consent: false, requireConsent: false });
+    const status = await (await json("/api/memory/status", "GET")).json();
+    expect(status).toMatchObject({ active: true, consentRequired: false, consent: { memory: null } });
+    expect((await json("/api/memory/consent", "PUT", { kind: "memory", granted: false })).status).toBe(409);
+    memory.close();
+  });
+
   it("records consent and reports status", async () => {
     const { json } = await setup({ consent: false });
     expect((await json("/api/memory/consent", "PUT", { kind: "memory" })).status).toBe(400);
@@ -139,6 +175,7 @@ describe("memory API", () => {
       retention: string;
     };
     expect(status.active).toBe(true);
+    expect(status).toHaveProperty("consentRequired", true);
     expect(status.consent.health?.granted).toBe(true);
     expect(status.retention).toBe("90d");
   });

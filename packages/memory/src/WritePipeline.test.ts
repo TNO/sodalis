@@ -62,6 +62,44 @@ describe("memory write path", () => {
     expect((await memoryService.retrieve("Waar woon ik?")).block).toBe("");
   });
 
+  it("deletes one explicit forget match without retaining the request", async () => {
+    const { service: memoryService, memory } = await service();
+    const item = await memory.addItem({
+      layer: "L4",
+      subject: "user",
+      text: "De gebruiker geeft workshops pottenbakken.",
+    });
+    const inferred = await memory.addItem({
+      layer: "L6",
+      subject: "user",
+      text: "De gebruiker geeft regelmatig workshops.",
+      provenance: "inferred",
+      evidenceItemIds: [item.id],
+    });
+
+    expect(memoryService.recordUserTurn(userTurn("Wil je vergeten dat ik workshops pottenbakken geef?"))).toBeUndefined();
+    expect(memory.store.countTurns()).toBe(0);
+    expect(await memoryService.forgetRequest("Wil je vergeten dat ik workshops pottenbakken geef?")).toBe("deleted");
+    expect(memory.store.getItem(item.id)).toBeUndefined();
+    expect(memory.store.getItem(inferred.id)).toBeUndefined();
+    expect(await memory.search("pottenbakken")).toEqual([]);
+  });
+
+  it("does not delete when a forget request has no clear unique match", async () => {
+    const { service: memoryService, memory } = await service();
+    const first = await memory.addItem({ layer: "L4", subject: "user", text: "De gebruiker houdt van koffie." });
+    const second = await memory.addItem({ layer: "L4", subject: "user", text: "De gebruiker drinkt graag koffie." });
+
+    expect(await memoryService.forgetRequest("Vergeet koffie.")).toBe("ambiguous");
+    expect(memory.store.getItem(first.id)).toBeDefined();
+    expect(memory.store.getItem(second.id)).toBeDefined();
+    expect(await memoryService.forgetRequest("Vergeet koffie en ontbijt.")).toBe("not_found");
+    expect(memory.store.getItem(first.id)).toBeDefined();
+    expect(await memoryService.forgetRequest("Vergeet dat ik naar de maan vlieg.")).toBe("not_found");
+    expect(memory.store.getItem(first.id)).toBeDefined();
+    expect(await memoryService.forgetRequest("Ik vergeet mijn paraplu.")).toBeUndefined();
+  });
+
   it("by default passes a turn the gate is only mildly confident about", async () => {
     const gate = new ScriptedGate((state) => ({ worthy: state.includes("Delft") ? 0.15 : 0.05 }));
     const { service: memoryService, traces } = await service({ gate });
