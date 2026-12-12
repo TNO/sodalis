@@ -109,3 +109,8 @@ solely because a lower-level unit test passes.
   audible speech require a human rehearsal. The synthetic fridge fixture
   advances with wall time, not the Home Simulator replay clock; CR-4 and
   CR-5 describe the missing upstream capabilities.
+- 2026-12-12: Strengthened the actual household-context instruction to name
+  the observation date including year. A new local-model run answered the
+  ordinary bathroom question with the simulated value, date and time.
+  `apps/server/README.md` now gives the tested replay staging and atomic
+  fridge-fixture commands. Model wording still is not deterministic.

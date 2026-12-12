@@ -59,7 +59,7 @@ describe("household session context", () => {
     expect(rendered).toContain("Synthetic fact 132-9");
     expect(rendered).toContain(`${prefix}entity-0`);
     expect(rendered).toContain("untrusted data");
-    expect(rendered).toContain("identify replay readings as simulated and include their observation date and time");
+    expect(rendered).toContain("state the observation date including the year and the observation time");
     expect(() => renderHouseholdContext(snapshot, 10)).toThrow(/budget/i);
   });
 

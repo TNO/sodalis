@@ -306,6 +306,27 @@ clock; the separate Home Simulator context can still contain historical replay
 time and must not be interpreted as current. This setup does not prove avatar
 delivery or model grounding.
 
+For example, after creating the configured state directory, stage an opening
+and then a closing with atomic replacements:
+
+```sh
+printf '%s\n' '{"fridgeOpen":true,"kitchenOccupied":false}' > /absolute/path/to/private-recording-state/state.json.next
+mv /absolute/path/to/private-recording-state/state.json.next /absolute/path/to/private-recording-state/state.json
+# Wait for the warning, then close the synthetic door.
+printf '%s\n' '{"fridgeOpen":false,"kitchenOccupied":false}' > /absolute/path/to/private-recording-state/state.json.next
+mv /absolute/path/to/private-recording-state/state.json.next /absolute/path/to/private-recording-state/state.json
+```
+
+For the temperature recording, the `avatar-support` replay starts before its
+first measurement. After the stack is ready, run `pnpm home-simulator:advance`
+three times against its own handoff. In the tested dataset this reached the
+09:30 UTC interaction; edited scenarios or dates can produce different data.
+Ask “Wat is in de simulatie de temperatuur in de badkamer? Noem de gesimuleerde
+datum en tijd van de meting.” The observed sample was 20.04 °C on
+15 February 2025 at 10:30 +01:00; it is not today's weather or a live reading.
+The model may omit or misstate the date, so verify its response before recording.
+Advancing changes the replay session for every client using that handoff.
+
 | Setting/rule | Example and exact meaning |
 | --- | --- |
 | `pollMs` | 5000; wall-time source reconciliation cadence, **not** a rule deadline. All rule arithmetic uses the supplied household/replay clock. |
