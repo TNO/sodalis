@@ -114,3 +114,10 @@ solely because a lower-level unit test passes.
   ordinary bathroom question with the simulated value, date and time.
   `apps/server/README.md` now gives the tested replay staging and atomic
   fridge-fixture commands. Model wording still is not deterministic.
+- 2026-12-12: As a local alternative to unavailable Phonon, tested Piper
+  1.8.0 with the Dutch Ronnie voice through the actual `PiperHttpEngine`
+  adapter; it returned PCM for a synthetic fridge warning. The separate
+  Piper engine is GPL-3.0-or-later; its distribution implications remain
+  subject to review. This does not verify playback, microphone, avatar
+  animation or an end-to-end voice conversation. The documented Piper
+  setup is in `docs/development-stack.md`.
