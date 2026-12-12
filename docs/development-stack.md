@@ -966,27 +966,35 @@ pnpm stack:up
 pnpm exec tsx scripts/llm-live-check.ts http://127.0.0.1:4176 azure-gpt-5-minimal
 ```
 
-### Enable long-term memory (opt-in)
+### Long-term memory
 
-Memory runs in the AI service ([settings](../apps/server/README.md#long-term-memory))
-and is off by default. With host Ollama, pull an embedding model besides the
-gate and extraction models, enable it in `.env`, and record consent:
+The local development stack (`SODALIS_PROVIDER_MODE=local`, outside production)
+enables memory without requiring general memory consent. It stores conversations
+locally and uses host Ollama for embeddings and extraction, including when the
+main model runs in oMLX. Pull the models and restart the stack:
 
 ```sh
 ollama pull qwen3-embedding:0.6b
-ollama pull gemma4:e4b-mlx   # gate; any small instruction model works
-ollama pull qwen3:14b        # extraction, reconciliation, consolidation
-# In .env: MEMORY_ENABLED=true (the other MEMORY_* values are in .env.example)
+ollama pull qwen3:14b
 pnpm stack:up
-curl -fsS -X PUT http://127.0.0.1:4176/api/memory/consent \
-  -H 'content-type: application/json' -d '{"kind":"memory","granted":true}'
 curl -fsS http://127.0.0.1:4176/api/memory/status
 ```
 
+The local default passes every turn to extraction; configure a gate model if
+needed. Set `MEMORY_ENABLED=false` to disable memory, or
+`MEMORY_REQUIRE_CONSENT=true` to require general consent. Other provider modes
+and production retain the opt-in defaults; see
+[memory settings and management](../apps/server/README.md#long-term-memory).
+The Ollama service and both models must be available; an active status alone
+does not guarantee extraction or retrieval is working. Background job failures
+are reported in the AI service logs.
+
 Health facts (diagnoses, medication, allergies) also need the `health`
-consent. Grant it the same way with `{"kind":"health","granted":true}`, or
+consent. Grant it with `PUT /api/memory/consent` and
+`{"kind":"health","granted":true}`, or
 for development set `MEMORY_HEALTH_CONSENT=true` in `.env`; that records it
-once at startup and never overrides a later withdrawal.
+once at startup and never overrides a later withdrawal. Conversation transcripts
+may contain health details even without health consent.
 
 The database lives in the `memory_data` volume. `DELETE /api/memory/items/<id>`
 forgets one item; removing the volume forgets everything.

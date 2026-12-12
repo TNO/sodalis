@@ -18,11 +18,14 @@ import type { AvatarSceneHandle } from "@sodalis/avatar/internal/scene";
 import {
   createAsterDesktopHost,
   createAsterCalendar,
+  registerAsterDemoMailApp,
   registerAsterDiagnosticsApp,
   type DesktopApplication,
   type DesktopHost,
 } from "@sodalis/desktop-host";
 import { createDesktopAssistantActionRuntime } from "./assistant/createDesktopAssistantActions.js";
+import { MockMailApplication } from "./assistant/MockMailApplication.js";
+import { mountMockMailView } from "./assistant/MockMailView.js";
 import { createConversationTrace } from "./assistant/ConversationTrace.js";
 import { mountConversationTraceApp } from "./assistant/ConversationTraceApp.js";
 import { createSampleNotes } from "./integrations/SampleNotes.js";
@@ -92,8 +95,14 @@ export const DesktopShell = () => {
   const sampleNotes = createSampleNotes(integrations, (focused) => {
     state.sampleNotesFocused = focused;
   });
+  const mail = new MockMailApplication();
   const actionRuntime = createDesktopAssistantActionRuntime({
     getHost: () => state.host,
+    mail,
+    showMail: async () => {
+      if (!state.host) throw new Error("Demomail is nog niet beschikbaar.");
+      await state.host.openApplication("sodalis-demo-mail");
+    },
     getCalendar: () => state.host && state.desktopFrame ? createAsterCalendar(state.desktopFrame) : undefined,
     attention,
     integrations,
@@ -119,6 +128,7 @@ export const DesktopShell = () => {
     try {
       const host = createAsterDesktopHost(frame);
       await registerAsterDiagnosticsApp(frame, (body) => mountConversationTraceApp(body, trace));
+      await registerAsterDemoMailApp(frame, (body) => mountMockMailView(body, mail));
       state.applications = await host.listApplications();
       state.host = host;
       state.status = `Desktop klaar. Er zijn ${state.applications.length} ingebouwde apps beschikbaar.`;

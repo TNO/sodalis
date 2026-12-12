@@ -41,7 +41,9 @@ replay, ask about the generated home data, for example “What is the
 temperature in the home?” Answers depend on the dataset, replay time, and
 model; a reading may be unavailable or an answer incorrect. The replay starts
 before its first observation, so ask the administrator to advance it if no
-data has appeared.
+data has appeared. The replay clock does not follow the real clock. Ask for
+the simulated date and time explicitly and check them: a model may otherwise
+describe an old replay reading as current.
 
 The administrator can set `COMPANION_USER_NAME` in `.env` to the name Sodalis
 should use to address the person speaking. This does not rename simulated
@@ -65,6 +67,11 @@ at a time; this depends on the selected language model. A calendar event can
 include its end time, location, participants and notes. "Teams" is only
 stored as a location: no meeting link or invitations are created. The
 desktop's Mock Mail is a simulation and does not send real email.
+The **Demomail** app shows those sample messages and local drafts. Assistant
+mail actions open this window and select the message or draft they use.
+Its contents live in the current desktop session and are cleared on reload;
+they are separate from the optional server-side mock email reader and from
+any imported or real mail app.
 
 To inspect a conversation, open **Gesprekslog** from the desktop app launcher
 and choose **Opname starten** before starting a new conversation. The log

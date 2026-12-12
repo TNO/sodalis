@@ -46,6 +46,8 @@ export class MockMailApplication {
   private readonly drafts: MockMailDraft[] = [];
   private readonly sentMessages: MockMailDraft[] = [];
   private selectedMessageId: string | undefined;
+  private selectedDraftId: string | undefined;
+  private readonly listeners = new Set<() => void>();
   private draftSequence = 0;
   private sentSequence = 0;
 
@@ -69,13 +71,13 @@ export class MockMailApplication {
   openMessage(id: string): MockMailMessage {
     const message = this.findMessage(id);
     this.selectedMessageId = message.id;
+    this.selectedDraftId = undefined;
+    this.notify();
     return { ...message };
   }
 
   selectMessage(id: string): MockMailMessage {
-    const message = this.findMessage(id);
-    this.selectedMessageId = message.id;
-    return { ...message };
+    return this.openMessage(id);
   }
 
   readMessage(id: string): MockMailMessage {
@@ -86,6 +88,9 @@ export class MockMailApplication {
     this.draftSequence += 1;
     const draft = { id: `draft-${this.draftSequence}`, ...input };
     this.drafts.push(draft);
+    this.selectedMessageId = undefined;
+    this.selectedDraftId = draft.id;
+    this.notify();
     return { ...draft };
   }
 
@@ -107,6 +112,22 @@ export class MockMailApplication {
   getSelectedMessageId(): string | undefined {
     return this.selectedMessageId;
   }
+
+  getSelectedDraftId(): string | undefined { return this.selectedDraftId; }
+
+  selectDraft(id: string): void {
+    if (!this.drafts.some((draft) => draft.id === id)) throw new Error(`Mail draft "${id}" was not found.`);
+    this.selectedMessageId = undefined;
+    this.selectedDraftId = id;
+    this.notify();
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private notify(): void { for (const listener of this.listeners) listener(); }
 
   private findMessage(id: string): MockMailMessage {
     const message = this.messages.find((item) => item.id === id);

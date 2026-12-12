@@ -37,6 +37,73 @@ describe("developer audit persistence", () => {
 });
 
 describe.skipIf(!available)("companion Compose configuration (no daemon or model required)", () => {
+  it("mounts an explicitly selected recording directory read-only only in AI", () => {
+    const directory = mkdtempSync(join(tmpdir(), "sodalis-compose-recording-"));
+    try {
+      const envFile = join(directory, "empty.env");
+      writeFileSync(envFile, "");
+      const selected = resolveStack({
+        ...base, HOME_PROVIDER: "simulator", HOME_API_URL: "", HOME_ADMIN_UI: "1",
+        HOME_SIMULATOR_ROOT: "/srv/home_simulator", COMPANION_HARNESS: "pi",
+        COMPANION_RULES_FILE: join(directory, "rules.json"), COMPANION_RECORDING_STATE_DIR: directory,
+      });
+      const result = spawnSync(compose.command, [
+        ...compose.prefix, "--env-file", envFile, "-f", join(root, "compose.yaml"),
+        "-f", join(root, "compose.companion-rules.yaml"),
+        "-f", join(root, "compose.companion-recording.yaml"), "config", "--format", "json",
+      ], {
+        cwd: root, encoding: "utf8", timeout: 10_000,
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, SystemRoot: process.env.SystemRoot, ...selected.environment },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const config = JSON.parse(result.stdout) as ComposeConfig;
+      expect(config.services.ai?.environment?.COMPANION_RECORDING_STATE_FILE).toBe("/data/recording/state.json");
+      expect(config.services.ai?.volumes?.find((volume) => volume.target === "/data/recording"))
+        .toMatchObject({ type: "bind", source: directory, read_only: true });
+      expect(config.services.speech?.environment).not.toHaveProperty("COMPANION_RECORDING_STATE_FILE");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("mounts an opted-in rule file read-only and persists rule state only in the AI service", () => {
+    const directory = mkdtempSync(join(tmpdir(), "sodalis-compose-rules-"));
+    try {
+      const envFile = join(directory, "empty.env");
+      const rules = join(directory, "rules.json");
+      writeFileSync(envFile, "");
+      writeFileSync(rules, "{}");
+      const selected = resolveStack({
+        ...base, HOME_PROVIDER: "simulator", HOME_API_URL: "", HOME_ADMIN_UI: "1",
+        HOME_SIMULATOR_ROOT: "/srv/home_simulator",
+        COMPANION_HARNESS: "pi", COMPANION_RULES_FILE: rules,
+      });
+      const result = spawnSync(compose.command, [
+        ...compose.prefix, "--env-file", envFile, "-f", join(root, "compose.yaml"),
+        "-f", join(root, "compose.companion-rules.yaml"), "config", "--format", "json",
+      ], {
+        cwd: root, encoding: "utf8", timeout: 10_000,
+        env: {
+          PATH: process.env.PATH, HOME: process.env.HOME, SystemRoot: process.env.SystemRoot,
+          ...selected.environment,
+        },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const config = JSON.parse(result.stdout) as ComposeConfig;
+      expect(config.services.ai?.environment).toMatchObject({
+        COMPANION_RULES_FILE: "/data/rules/config.json",
+        COMPANION_RULES_DB: "/data/rules-state/rules.sqlite",
+      });
+      expect(config.services.ai?.volumes?.find((volume) => volume.target === "/data/rules/config.json"))
+        .toMatchObject({ type: "bind", source: rules, read_only: true });
+      expect(config.services.ai?.volumes?.find((volume) => volume.target === "/data/rules-state"))
+        .toMatchObject({ type: "volume" });
+      expect(config.services.speech?.environment).not.toHaveProperty("COMPANION_RULES_FILE");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("builds the shared API image locally for every consumer, including Home", () => {
     const directory = mkdtempSync(join(tmpdir(), "sodalis-compose-"));
     try {

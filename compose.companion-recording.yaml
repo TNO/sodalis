@@ -1,0 +1,11 @@
+services:
+  ai:
+    environment:
+      COMPANION_RECORDING_STATE_FILE: ${COMPANION_RECORDING_STATE_FILE:?Select a recording state directory through the stack launcher}
+    volumes:
+      - type: bind
+        source: ${COMPANION_RECORDING_STATE_SOURCE:?Select a recording state directory through the stack launcher}
+        target: /data/recording
+        read_only: true
+        bind:
+          create_host_path: false

@@ -14,6 +14,7 @@ interface DesktopAssistantActionsOptions {
   readonly getHost: () => DesktopHost | undefined;
   readonly attention: AttentionManager;
   readonly mail?: MockMailApplication;
+  readonly showMail?: () => Promise<void>;
   readonly integrations?: Pick<ReturnType<typeof createAppIntegrationRegistry>, "getAvailableActions">;
   readonly getCalendar?: () => DesktopCalendar | undefined;
 }
@@ -103,7 +104,7 @@ function calendarCreateInput(args: Readonly<Record<string, unknown>>): CalendarE
 
 function calendarSummary(event: Partial<CalendarEventInput>): string {
   const date = (value: string) => new Intl.DateTimeFormat("nl-NL", {
-    day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+    weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
   }).format(new Date(`${value}T00:00:00Z`));
   const fields: string[] = [];
   if (event.title !== undefined) fields.push(`Onderwerp: ${event.title}`);
@@ -184,7 +185,10 @@ export function createDesktopAssistantActionRuntime(
         risk: "read",
         requiresConfirmation: false,
         inputSchema: objectSchema(),
-        execute: () => messageSummary(mail.listMessages()),
+        execute: async () => {
+          await options.showMail?.();
+          return messageSummary(mail.listMessages());
+        },
       },
       {
         id: "mail.search-messages",
@@ -195,8 +199,10 @@ export function createDesktopAssistantActionRuntime(
           { query: stringProperty("Text to search for.", 200) },
           ["query"],
         ),
-        execute: (args) =>
-          messageSummary(mail.searchMessages(stringArgument(args, "query"))),
+        execute: async (args) => {
+          await options.showMail?.();
+          return messageSummary(mail.searchMessages(stringArgument(args, "query")));
+        },
       },
       {
         id: "mail.open-message",
@@ -207,7 +213,8 @@ export function createDesktopAssistantActionRuntime(
           { messageId: stringProperty("Semantic message ID.", 128) },
           ["messageId"],
         ),
-        execute: (args) => {
+        execute: async (args) => {
+          await options.showMail?.();
           const message = mail.openMessage(stringArgument(args, "messageId"));
           return `Opened "${message.subject}" from ${message.from}.`;
         },
@@ -221,7 +228,8 @@ export function createDesktopAssistantActionRuntime(
           { messageId: stringProperty("Semantic message ID.", 128) },
           ["messageId"],
         ),
-        execute: (args) => {
+        execute: async (args) => {
+          await options.showMail?.();
           const message = mail.selectMessage(stringArgument(args, "messageId"));
           return `Selected "${message.subject}".`;
         },
@@ -235,8 +243,9 @@ export function createDesktopAssistantActionRuntime(
           { messageId: stringProperty("Semantic message ID.", 128) },
           ["messageId"],
         ),
-        execute: (args) => {
-          const message = mail.readMessage(stringArgument(args, "messageId"));
+        execute: async (args) => {
+          await options.showMail?.();
+          const message = mail.openMessage(stringArgument(args, "messageId"));
           return `From: ${message.from} <${message.fromAddress}>\nSubject: ${message.subject}\n${message.body}`;
         },
       },
@@ -253,7 +262,8 @@ export function createDesktopAssistantActionRuntime(
           },
           ["to", "subject", "body"],
         ),
-        execute: (args) => {
+        execute: async (args) => {
+          await options.showMail?.();
           const draft = mail.createDraft({
             to: stringArgument(args, "to"),
             subject: stringArgument(args, "subject"),
@@ -354,7 +364,9 @@ export function createDesktopAssistantActionRuntime(
           confirmationSummary: (args) => `Afspraak toevoegen:\n${calendarSummary(calendarCreateInput(args))}`,
           execute: async (args) => {
             const { notes: _notes, ...event } = await calendar.createEvent(calendarCreateInput(args));
-            return JSON.stringify(event);
+            const weekday = new Intl.DateTimeFormat("nl-NL", { weekday: "long", timeZone: "UTC" })
+              .format(new Date(`${event.date}T00:00:00Z`));
+            return JSON.stringify({ ...event, weekday });
           },
         },
         {

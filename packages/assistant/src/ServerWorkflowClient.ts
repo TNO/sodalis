@@ -32,6 +32,8 @@ export interface CompanionWorkflowStartRequest {
 export type CompanionSteerResult = "accepted" | "duplicate" | "not_running" | "conflict";
 
 export interface CompanionWorkflowClient {
+  prepare?(sessionId: string, actions: readonly AvailableAppAction[]): Promise<"preparing" | "busy" | "disabled">;
+  cancelPreparation?(sessionId: string): Promise<void>;
   start(request: CompanionWorkflowStartRequest): AsyncIterable<CompanionWorkflowEvent>;
   steer(request: { readonly workflowId: string; readonly inputId: string; readonly text: string }): Promise<CompanionSteerResult>;
   cancel(workflowId: string): Promise<void>;
@@ -128,6 +130,29 @@ export class ServerWorkflowClient implements CompanionWorkflowClient {
     this.endpoint = `${(options.baseUrl ?? "/api").replace(/\/+$/, "")}/assistant/workflows`;
     this.fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.trace = options.trace;
+  }
+
+  async prepare(sessionId: string, actions: readonly AvailableAppAction[]): Promise<"preparing" | "busy" | "disabled"> {
+    const response = await this.fetcher(`${this.endpoint}/prepare`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId, availableActions: actions }),
+    });
+    if (!response.ok) throw await serverError(response);
+    const result: unknown = await response.json();
+    if (!isRecord(result) || (result.status !== "preparing" && result.status !== "busy" && result.status !== "disabled")) {
+      throw new Error("Assistant server returned an invalid preparation status.");
+    }
+    return result.status;
+  }
+
+  async cancelPreparation(sessionId: string): Promise<void> {
+    const response = await this.fetcher(`${this.endpoint}/prepare/cancel`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId }),
+    });
+    if (!response.ok) throw await serverError(response);
   }
 
   async *start(request: CompanionWorkflowStartRequest): AsyncIterable<CompanionWorkflowEvent> {

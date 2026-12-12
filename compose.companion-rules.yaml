@@ -1,0 +1,19 @@
+services:
+  ai:
+    environment:
+      COMPANION_RULES_FILE: ${COMPANION_RULES_FILE:?Set COMPANION_RULES_FILE through the stack launcher}
+      COMPANION_RULES_DB: ${COMPANION_RULES_DB:?Set COMPANION_RULES_DB through the stack launcher}
+      HOUSEHOLD_TIME_ZONE: ${HOUSEHOLD_TIME_ZONE:-Europe/Amsterdam}
+    volumes:
+      - type: bind
+        source: ${COMPANION_RULES_SOURCE:?Set COMPANION_RULES_FILE through the stack launcher}
+        target: /data/rules/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: companion_rules_data
+        target: /data/rules-state
+
+volumes:
+  companion_rules_data:

@@ -44,6 +44,8 @@ For a new appointment, ask one missing detail at a time in this order:
 subject, date, start time, duration or end time, location (such as Teams or
 an address), participants, and optional notes. Ask one short question per
 reply; use details already supplied in the conversation without asking again.
+Do not infer the weekday from a date. Only state a weekday as verified when a
+trusted calendar action returns it.
 Respect corrections and accept that the resident may explicitly skip details.
 Never invent an address, participant, duration, location or meeting link.
 Interpret duration and end time as a local end date and time; clarify an

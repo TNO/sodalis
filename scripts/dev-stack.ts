@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import {
   ALL_LOCAL_PROFILES, resolveStack, serviceNamePrefix, validateHomeSimulatorCheckout, type StackSelection,
@@ -42,6 +42,18 @@ async function main(): Promise<void> {
     if (selection.homeSimulator) validateHomeSimulatorCheckout(selection.homeSimulator.root);
     const readings = selection.environment.HOME_DATA_SQLITE_SOURCE;
     if (readings) validateReadingsFile(readings);
+    const rules = selection.environment.COMPANION_RULES_SOURCE;
+    if (rules) {
+      if (!statSync(rules).isFile()) throw new Error("COMPANION_RULES_FILE must be a readable regular file.");
+      accessSync(rules, constants.R_OK);
+    }
+    const recording = selection.environment.COMPANION_RECORDING_STATE_SOURCE;
+    if (recording) {
+      if (!statSync(recording).isDirectory()) throw new Error("COMPANION_RECORDING_STATE_DIR must be a readable directory.");
+      const state = join(recording, "state.json");
+      if (!statSync(state).isFile()) throw new Error("Recording state.json must be a readable regular file.");
+      accessSync(state, constants.R_OK);
+    }
     for (const model of selection.models) {
       if (!existsSync(resolve(root, model))) {
         throw new Error(`Missing ${model}; see docs/development-stack.md for model setup.`);
@@ -79,6 +91,12 @@ async function main(): Promise<void> {
     "-f", resolve(root, "compose.yaml"),
     ...(selection.environment.HOME_DATA_SQLITE_SOURCE
       ? ["-f", resolve(root, "compose.companion-data.yaml")]
+      : []),
+    ...(selection.environment.COMPANION_RULES_SOURCE
+      ? ["-f", resolve(root, "compose.companion-rules.yaml")]
+      : []),
+    ...(selection.environment.COMPANION_RECORDING_STATE_SOURCE
+      ? ["-f", resolve(root, "compose.companion-recording.yaml")]
       : []),
     ...(settings.SODALIS_LOCAL_IMAGES === "true"
       ? ["-f", resolve(root, "compose.local-images.yaml")]

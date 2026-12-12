@@ -128,3 +128,14 @@ end-of-scenario behavior. Preserve the existing deterministic replay mode.
 - Sensor and agenda queries use the same clock, never return future data, and
   do not label unrelated historical records as present-day observations.
 - Existing fixed-date replays remain reproducible and unchanged.
+
+## CR-5: Fridge-door and kitchen-presence simulation
+
+The entity catalogue and advertised situation types inspected for recording
+task 0121 did not expose a fridge-door state or kitchen-wide occupancy.
+Sodalis cannot infer either from unrelated sensors. Provide explicit,
+timestamped fridge open/closed and kitchen occupied/unoccupied states, with
+scriptable transitions and source identities, so a client can start, defer,
+and cancel a delayed warning. State and replay timestamps must share the same
+simulation clock. Until then Sodalis's optional recording fixture is
+synthetic and separate from the simulator.

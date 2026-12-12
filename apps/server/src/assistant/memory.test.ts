@@ -6,6 +6,7 @@ import { Memory, MemoryService, MockEmbedder } from "@sodalis/memory";
 import { fact, ScriptedExtractor, ScriptedGate, ScriptedReconciler } from "@sodalis/memory/testing";
 import { createAssistantApp } from "./app.js";
 import { createMemoryFromEnv } from "./memoryConfig.js";
+import { resolveStack } from "../../../../scripts/stack-config.js";
 import {
   memoryPrompt,
   RECALL_MEMORY_INSTRUCTION,
@@ -198,6 +199,45 @@ describe("memory API", () => {
 });
 
 describe("memory configuration", () => {
+  it("stores and recalls facts in the local development stack without general consent", async () => {
+    const selection = resolveStack({
+      SODALIS_PROVIDER_MODE: "local", HOME_PROVIDER: "external-api",
+      HOME_API_URL: "http://home.test",
+    });
+    const fetcher: typeof fetch = async (input, init) => {
+      const request = JSON.parse(String(init?.body)) as { input?: string[] };
+      if (String(input).endsWith("/embeddings")) {
+        return Response.json({
+          data: request.input?.map((_, index) => ({ index, embedding: Array(512).fill(0.1) })),
+        });
+      }
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ items: [
+          { layer: "L0", subject: "user", text: "De gebruiker woont in Delft.",
+            event_at: null, sensitivity: "general", provenance: "stated", transient: false },
+          { layer: "L4", subject: "user", text: "De gebruiker heeft een allergie.",
+            event_at: null, sensitivity: "health", provenance: "stated", transient: false },
+        ] }) } }],
+      });
+    };
+    const runtime = await createMemoryFromEnv({
+      ...selection.environment, MEMORY_DB_PATH: ":memory:", MEMORY_CONSOLIDATION: "false",
+    }, { fetch: fetcher });
+    expect(runtime).toBeDefined();
+    const service = runtime!.service;
+    try {
+      expect(service.active()).toBe(true);
+      expect(service.store.hasConsent("memory")).toBe(false);
+      service.recordUserTurn({ sessionId: "s1", turnId: "t1", text: "Ik woon in Delft." });
+      await service.drain();
+      expect(service.store.listItems().map((item) => item.text)).toEqual(["De gebruiker woont in Delft."]);
+      expect((await service.retrieve("Waar woon ik?")).block).toContain("De gebruiker woont in Delft.");
+    } finally {
+      await service.stop();
+      service.memory.close();
+    }
+  });
+
   it("is off by default and validates settings when enabled", async () => {
     expect(await createMemoryFromEnv({})).toBeUndefined();
     await expect(createMemoryFromEnv({ MEMORY_ENABLED: "true" })).rejects.toThrow("MEMORY_EMBED_BASE_URL");

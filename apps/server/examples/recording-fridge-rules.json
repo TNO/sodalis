@@ -1,0 +1,44 @@
+{
+  "householdId": "synthetic-recording",
+  "sourceId": "synthetic:recording",
+  "generation": "demo-1",
+  "timeZone": "Europe/Amsterdam",
+  "pollMs": 5000,
+  "freshnessMs": 120000,
+  "recheckMs": 30000,
+  "quietHours": null,
+  "facts": [
+    {
+      "id": "fridgeOpen",
+      "source": "reading",
+      "sensor": "synthetic:fridge",
+      "property": "open",
+      "field": "value",
+      "observedAtField": "timestamp",
+      "trueWhen": { "kind": "equals", "values": [true] },
+      "falseWhen": { "kind": "equals", "values": [false] }
+    },
+    {
+      "id": "kitchenOccupied",
+      "source": "reading",
+      "sensor": "synthetic:kitchen",
+      "property": "occupied",
+      "field": "value",
+      "observedAtField": "timestamp",
+      "trueWhen": { "kind": "equals", "values": [true] },
+      "falseWhen": { "kind": "equals", "values": [false] }
+    }
+  ],
+  "calendar": { "idField": "id", "titleField": "title", "startField": "start" },
+  "rules": [
+    {
+      "id": "fridge",
+      "enabled": true,
+      "kind": "fridge",
+      "subject": "synthetic:fridge",
+      "open": "fridgeOpen",
+      "occupied": "kitchenOccupied",
+      "delayMs": 60000
+    }
+  ]
+}

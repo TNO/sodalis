@@ -28,21 +28,22 @@ describe("desktop assistant actions", () => {
     });
     const actions = createDesktopAssistantActionRuntime({ attention, getHost: () => undefined, getCalendar: () => calendar });
     const fields = {
-      title: "Bingo", date: "2026-12-12", time: "15:00", endTime: "16:00",
+      title: "Bingo", date: "2026-12-14", time: "15:00", endTime: "16:00",
       location: "Teams", participants: "Anne", notes: "Neem een pen mee",
     };
     const result = await actions.invoke({ id: "calendar.create", arguments: fields });
     if (result.status !== "confirmation-required") throw new Error("Missing confirmation.");
     expect(result.pending.summary).not.toContain("{");
-    expect(result.pending.summary).toContain("12 december 2026");
+    expect(result.pending.summary).toContain("maandag 14 december 2026");
     expect(result.pending.confirmationPhrase).toBe("bevestig afspraak");
     for (const value of ["16:00", "Teams", "Anne", "Neem een pen mee"]) expect(result.pending.summary).toContain(value);
     expect(calendar.createEvent).not.toHaveBeenCalled();
-    await actions.respondToConfirmation("Bevestig afspraak.");
+    const confirmed = await actions.respondToConfirmation("Bevestig afspraak.");
+    expect(confirmed?.message).toContain('"weekday":"maandag"');
     expect(calendar.createEvent).toHaveBeenCalledWith(expect.objectContaining({ ...fields, endDate: fields.date }));
     await expect(actions.invoke({ id: "calendar.create", arguments: { ...fields, endTime: "14:00" } })).rejects.toThrow();
     const overnight = await actions.invoke({ id: "calendar.create", arguments: {
-      ...fields, time: "23:00", endDate: "2026-12-13", endTime: "00:30",
+      ...fields, time: "23:00", endDate: "2026-12-15", endTime: "00:30",
     } });
     expect(overnight.status).toBe("confirmation-required");
     if (overnight.status === "confirmation-required") actions.cancel(overnight.pending.id);
@@ -175,6 +176,7 @@ describe("desktop assistant actions", () => {
       }),
       getAvatarController: () => undefined,
     });
+
     const actions = createDesktopAssistantActionRuntime({
       getHost: () => undefined,
       attention,
@@ -218,6 +220,23 @@ describe("desktop assistant actions", () => {
     expect(draft.message).toContain("Created draft draft-1");
     expect(mail.getDrafts()).toHaveLength(1);
     expect(mail.getSentMessages()).toHaveLength(0);
+  });
+
+  it("opens the visible demo mail before reading or creating a draft", async () => {
+    const mail = new MockMailApplication();
+    const showMail = vi.fn(async () => {});
+    const attention = createAttentionManager({
+      registry: createAttentionTargetRegistry(),
+      presentation: createAvatarPresentationController({ storage: { getItem: () => null, setItem: vi.fn() } }),
+      getAvatarController: () => undefined,
+    });
+    const actions = createDesktopAssistantActionRuntime({ getHost: () => undefined, attention, mail, showMail });
+    await actions.invoke({ id: "mail.read-message", arguments: { messageId: "mail-anne-project" } });
+    expect(showMail).toHaveBeenCalledOnce();
+    expect(mail.getSelectedMessageId()).toBe("mail-anne-project");
+    await actions.invoke({ id: "mail.create-draft", arguments: { to: "anne@example.test", subject: "Demo", body: "Hallo" } });
+    expect(showMail).toHaveBeenCalledTimes(2);
+    expect(mail.getDrafts()[0]?.body).toBe("Hallo");
   });
 
   it("requires confirmation before mock send and invalidates stale confirmations", async () => {

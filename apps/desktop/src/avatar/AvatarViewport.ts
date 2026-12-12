@@ -21,6 +21,7 @@ export interface AvatarViewportAttrs {
   switchTo?: AvatarSwitchOption;
   targetRegistry?: AttentionTargetRegistry;
   onScene?: (scene: AvatarSceneHandle | undefined) => void;
+  onReady?: (ready: boolean) => void;
   gazeOverlay?: string;
   showGazeTarget?: boolean;
   interactive?: boolean;
@@ -49,6 +50,7 @@ export const AvatarViewport = (): m.Component<AvatarViewportAttrs> => {
     const asset = attrs.asset;
     loadedAssetId = asset.id;
     ready = false;
+    attrs.onReady?.(false);
     status = `Avatar ${asset.name} voorbereiden…`;
     scene?.dispose();
     scene = undefined;
@@ -58,6 +60,7 @@ export const AvatarViewport = (): m.Component<AvatarViewportAttrs> => {
     try {
       if (isDotsAsset(asset)) {
         ready = true;
+        attrs.onReady?.(true);
         status = "Drie stippen klaar.";
         return;
       }
@@ -71,6 +74,7 @@ export const AvatarViewport = (): m.Component<AvatarViewportAttrs> => {
         onError(error) {
           if (removed || attempt !== generation) return;
           ready = false;
+          attrs.onReady?.(false);
           status = `3D-avatar niet beschikbaar: ${error.message}`;
           m.redraw();
         },
@@ -84,6 +88,7 @@ export const AvatarViewport = (): m.Component<AvatarViewportAttrs> => {
       await scene.controller.load(asset);
       if (removed || attempt !== generation) return;
       ready = true;
+      attrs.onReady?.(true);
       status = `Avatar ${asset.name} is klaar.`;
     } catch (error) {
       if (removed || attempt !== generation) return;
@@ -120,6 +125,7 @@ export const AvatarViewport = (): m.Component<AvatarViewportAttrs> => {
       scene?.dispose();
       scene = undefined;
       vnode.attrs.onScene?.(undefined);
+      vnode.attrs.onReady?.(false);
     },
 
     view(vnode: Vnode<AvatarViewportAttrs>) {
