@@ -733,6 +733,19 @@ Steering acceptance and finalization are serialized:
   callbacks/candidates cannot resume speech or contaminate a subsequent run.
   Disconnection cannot deliver a terminal event to the disconnected client.
 
+Task 0078's deterministic interface checks also cover successive corrections
+while a tool is blocked: Pi consumes the queued messages one at a time, and
+only the answer covering the last accepted input is delivered. A duplicate
+input ID is not submitted twice. Explicit cancellation reports its terminal
+event before a slow tool necessarily finishes; the resident slot remains
+occupied until abort cleanup settles. A premature replacement is rejected,
+and the subsequent workflow receives no cancelled tool results.
+
+At the browser boundary, a late success or failure from cancelled TTS and a
+playback callback for its old speech ID cannot change the newer speech state.
+These tests characterize event ordering with controlled promises, not a
+wall-clock interruption guarantee or a human microphone/voice rehearsal.
+
 ## Runtime details and limits
 
 The existing Compose AI container embeds Pi; there is no CLI subprocess or

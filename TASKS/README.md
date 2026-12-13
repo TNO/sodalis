@@ -124,7 +124,7 @@ code or account access.
 - [x] [0075 Decide harness memory, recall, and context ownership](0075-decide-harness-memory-and-context.md) *(cancelled - superseded by the confirmed 0076 definition)*
 - [x] [0076 Integrate existing memory into the Pi harness](0076-preserve-memory-in-harness.md) *(shared service, per-request refresh, consent/deletion preserved)*
 - [x] [0077 Preserve confirmed desktop actions through the harness](0077-preserve-confirmed-actions-in-harness.md)
-- [ ] [0078 Verify and complete harness steering/interruption behavior](0078-verify-harness-steering.md) *(needs 0070; low priority)*
+- [x] [0078 Verify and complete harness steering/interruption behavior](0078-verify-harness-steering.md) *(deterministic steering, cancellation cleanup and late-speech checks; no instantaneous tool preemption)*
 - [ ] [0079 Retire turn mode and support one harness execution path](0079-converge-on-harness-execution-path.md) *(needs 0070, 0076, 0077, 0078; not 0067)*
 - [ ] [0080 Decide and wire deterministic graph integration CI coverage](0080-deterministic-graph-ci-coverage.md)
 - [ ] [0081 Decide longer-lived sessions, durable runs, and recurring-work scope](0081-decide-longer-lived-work.md) *(low-priority decision)*
