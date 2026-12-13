@@ -91,6 +91,22 @@ without a path or query, since Caddy proxies the existing `/api/home/*` path.
 Keep external endpoints private and trusted. Browser code receives neither
 provider URLs nor credentials.
 
+### Measure mock harness latency
+
+This isolated evaluation uses the actual Pi workflow and preparation interfaces
+with a faux model and synthetic home tools. It reads no provider configuration
+and sends no external requests:
+
+```sh
+pnpm --filter @sodalis/server exec tsx src/assistant/harness/eval/latency.ts --repetitions 30
+```
+
+The JSON includes raw samples, cold/prepared p50/p95 timings and workflow
+budgets. Save raw output outside tracked files if needed. It measures workflow
+start to terminal text, not end-of-speech to audible playback; model inference
+and provider KV-cache behavior are not measured. See the
+[analysis and limits](evaluations/harness-latency.md).
+
 ### Use Pocket TTS on the Mac host
 
 Pocket TTS runs natively because its Metal backend is unavailable in Docker.

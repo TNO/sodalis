@@ -37,6 +37,7 @@ a single place to find conclusions.
 | [Long-term memory](memory.md) | 0048, 0049, 0050, 0051 | Local evaluation complete; Azure ceiling deferred pending configuration and consent |
 | [CI test tiers and code quality tooling](ci-quality-and-tests.md) | 0065, 0066 | Complete |
 | [Companion harness graph retrieval](companion-harness.md) | 0067, 0070 | Provenance-backed offline sensor journey verified; live-model quality/latency unmeasured |
+| [Harness latency and execution budgets](harness-latency.md) | 0083 | Mock cold/prepared orchestration measured; live voice latency unmeasured |
 | [Model-aware harness compatibility](model-harness-compatibility.md) | 0098 (related research) | Research complete; domain recovery prioritized, model-specific uplift unmeasured |
 | [Home Simulator tool-use tuning](home-simulator-tool-use.md) | 0098–0100, 0104–0112 | Rewritten scenario: baseline 33/45; candidates 37/45 (0108–0110), 37/45 (0108–0111) and 38/45 (0112 catalogue: identifiers fully grounded, fewer calls; household presence claim and a weather paging dip remain). Earlier scenario: 3/30 to 21/30; event-first 8/10; expanded 9/12 |
 | [Ontology feedback after an empty SELECT](ontology-empty-result-vocabulary-feedback.md) | 0098, 0111 (related research) | Research complete; vocabulary-only feedback is conditional and untested with a model; deferred from 0111 |

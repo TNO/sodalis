@@ -1,6 +1,6 @@
 # 0083 Evaluate harness latency and execution budgets
 
-Status: open
+Status: blocked
 Priority: low
 Subsystem: assistant
 Depends on: 0070
@@ -31,3 +31,13 @@ evaluation belongs in
 
 No latency threshold is approved by this task. It is not a prerequisite for
 the sensor journey or one-path convergence.
+
+## Agent Notes
+
+- 2026-12-13: Added and ran the local-only mock evaluation at
+  `apps/server/src/assistant/harness/eval/latency.ts`: 30 samples per workload
+  and mode, alternating cold/prepared order, real Pi/home-tool interfaces,
+  explicit session-reuse and lifecycle checks. Consolidated results and
+  budget assessment: [harness latency](../docs/evaluations/harness-latency.md).
+  Blocked on representative live recording-stack and speech/playback timings;
+  the mock results do not prove provider cache reuse or resident response time.
