@@ -24,11 +24,14 @@ import { componentMetrics, qaMetrics, roleSummary } from "./metrics.js";
 import { fetchPersonas, FIXTURE_PERSONAS, type Persona } from "./personas.js";
 import { LlmRenderer, renderScenario, TemplateRenderer, type Renderer } from "./render.js";
 import { generateScenario } from "./scenario.js";
+import { runMemoryDemo } from "./demo.js";
 
 const DATA = join(dirname(fileURLToPath(import.meta.url)), ".data");
 const USAGE = `Usage: pnpm --filter @sodalis/memory eval <command> [options]
 
 Commands:
+  demo                                               synthetic local lifecycle smoke,
+                                                       no provider calls; nonzero on failed checks
   personas   --count 10 [--min-age 70] [--seed 1]       download personas
   generate   [--seed 1] [--sessions 6] [--renderer template|llm] [--fixtures] [--concurrency 1]
                                                        (resumable)
@@ -106,6 +109,13 @@ async function main(): Promise<void> {
   const seed = Number(values.seed ?? 1);
   const allowCloud = values["allow-cloud"] === true;
   const env = process.env;
+
+  if (command === "demo") {
+    const result = await runMemoryDemo();
+    console.log(JSON.stringify(result, null, 2));
+    if (result.status !== "passed") process.exitCode = 1;
+    return;
+  }
 
   if (command === "personas") {
     const personas = await fetchPersonas({ count: Number(values.count ?? 10), minAge: Number(values["min-age"] ?? 70), seed });

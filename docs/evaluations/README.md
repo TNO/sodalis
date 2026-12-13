@@ -34,7 +34,7 @@ a single place to find conclusions.
 | [Dutch TTS providers](tts-providers.md) | 0036 | Complete |
 | [Alternate STT providers](stt-providers.md) | 0035 | Complete; Azure measured on private clips only, Redux not measured |
 | [Alternate LLM providers](llm-providers.md) | 0037 | Complete |
-| [Long-term memory](memory.md) | 0048, 0049, 0050, 0051 | Local evaluation complete; Azure ceiling deferred pending configuration and consent |
+| [Long-term memory](memory.md) | 0048, 0049, 0050, 0051 | Historical local model evaluation and 2026-12-13 offline demo lifecycle complete; larger Dutch subset and Azure ceiling remain |
 | [CI test tiers and code quality tooling](ci-quality-and-tests.md) | 0065, 0066 | Complete |
 | [Companion harness graph retrieval](companion-harness.md) | 0067, 0070 | Provenance-backed offline sensor journey verified; live-model quality/latency unmeasured |
 | [Harness latency and execution budgets](harness-latency.md) | 0083 | Mock cold/prepared orchestration measured; live voice latency unmeasured |

@@ -1017,6 +1017,21 @@ forgets one item; removing the volume forgets everything.
 
 ### Evaluate long-term memory
 
+For a small offline demo-lifecycle check, run:
+
+```sh
+pnpm --filter @sodalis/memory eval demo
+```
+
+This uses real file-backed SQLite with scripted extraction/reconciliation and
+a mock embedder, without reading model settings or making provider calls. It
+checks ingestion, recall after restart, preference correction, conversational
+forgetting, preservation of an unrelated Bingo fact and a second restart.
+JSON reports each check; a failed check produces a nonzero exit code. The
+temporary database is removed after the run. This is not LLM answer-quality
+or microphone evidence; see the
+[demo-lifecycle analysis](evaluations/memory.md#synthetic-demo-lifecycle-2026-12-13).
+
 `packages/memory/eval` holds the harness for the
 [memory evaluation](evaluations/memory.md); it does not run in `pnpm test`
 (its unit tests do). Every role is configured with `EVAL_<ROLE>_*` variables,

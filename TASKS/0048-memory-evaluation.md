@@ -1,6 +1,6 @@
 # 0048 Evaluating long-term memory
 
-Status: open
+Status: blocked
 Priority: high
 Subsystem: assistant
 Depends on: 0045, 0046, 0047
@@ -85,3 +85,17 @@ written by hand.
   at most 0.55 and 0.86, against 0.998 for gemma4 e4b); d3-nano did not fit
   the 8 GiB VM. The gemma4 gate stays. See
   [Long-term memory](../docs/evaluations/memory.md).
+- 2026-12-13: Added `pnpm --filter @sodalis/memory eval demo`, an isolated
+  synthetic service-lifecycle runner with real SQLite and two restarts.
+  Ten checks pass with scripted model roles; no provider calls are made.
+  Found and fixed forgotten facts returning through linked source transcripts:
+  the explicit forget operation now removes its superseded chain and source
+  turns plus paired replies atomically, retaining unrelated facts and turns.
+  A public service regression test reproduced the defect before the fix.
+  This is not live-model, speech, or Pi forget-tool acceptance. The full task
+  remains blocked on the approximately 100-question Dutch subset and fresh
+  model-quality/ceiling evaluation; no cloud run was authorized or performed.
+  Full `pnpm test`, `pnpm typecheck`, `pnpm build` and `pnpm docs:build` passed.
+  Updated current server/harness documentation to distinguish conversational
+  source deletion from unchanged manual item deletion and Pi's boundary.
+  Consolidated findings: [memory evaluation](../docs/evaluations/memory.md#synthetic-demo-lifecycle-2026-12-13).

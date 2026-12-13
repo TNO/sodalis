@@ -118,7 +118,10 @@ a workflow cache. Recall remains bounded and health-filtered. Accepted input
 IDs make recording idempotent; only the final answer is recorded as assistant
 context, never as a fact source. Tool evidence, audit traces and complete Pi
 transcripts are not ingested. Failures are diagnosed, not invented memories.
-Compaction remains disabled. Conversational forgetting remains separate.
+Compaction remains disabled. Conversational forgetting remains separate:
+the [turn-mode handler](../../apps/server/README.md#long-term-memory)
+purges linked source transcripts and superseded versions, but Pi does not yet
+invoke that handler.
 
 ### Household startup context (0119)
 
