@@ -335,6 +335,47 @@ describe("workflow conversation", () => {
     expect(workflows).toHaveLength(2);
   });
 
+  it.each(["resolve", "reject"] as const)("ignores a late TTS %s and playback callback after newer speech starts", async (outcome) => {
+    const { conversation, workflows, audioOutput, client } = setup();
+    let finishOld!: () => void;
+    let finishNew!: () => void;
+    const speechIds: string[] = [];
+    const signals: AbortSignal[] = [];
+    audioOutput.speak = vi.fn((request, signal) => {
+      speechIds.push(request.speechId);
+      signals.push(signal);
+      return new Promise<void>((resolve, reject) => {
+        if (speechIds.length === 1) finishOld = () => outcome === "resolve"
+          ? resolve() : reject(new Error("Late old synthesis failure."));
+        else finishNew = resolve;
+      });
+    });
+    try {
+      await conversation.submitUserMessage("Eerste vraag");
+      workflows[0]!.answer("Eerste antwoord.");
+      await vi.waitFor(() => expect(speechIds).toHaveLength(1));
+      conversation.notifyPlaybackState(speechIds[0]!, true);
+      conversation.setTranscribing();
+      expect(signals[0]!.aborted).toBe(true);
+      expect(client.cancel).not.toHaveBeenCalled();
+      await conversation.submitUserMessage("Tweede vraag");
+      workflows[1]!.answer("Tweede antwoord.");
+      await vi.waitFor(() => expect(speechIds).toHaveLength(2));
+      conversation.notifyPlaybackState(speechIds[1]!, true);
+      finishOld();
+      await flush();
+      conversation.notifyPlaybackState(speechIds[0]!, true);
+      expect(conversation.state).toMatchObject({ state: "speaking", assistantText: "Tweede antwoord.", error: undefined });
+      expect(signals[1]!.aborted).toBe(false);
+      finishNew();
+      await vi.waitFor(() => expect(conversation.state.state).toBe("idle"));
+    } finally {
+      finishOld?.();
+      finishNew?.();
+      conversation.dispose();
+    }
+  });
+
   it("refuses confirmation when no action is pending", async () => {
     const { conversation } = setup();
     await expect(conversation.confirmPendingAction()).rejects.toThrow(/No matching/);

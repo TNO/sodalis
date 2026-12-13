@@ -7,6 +7,10 @@ Date: 2026-10-18. Tasks: 0048 (harness and quality), 0049 (`recall_memory`),
 0050 (System 2), 0051 (vector index). Design:
 [ADR 0005](../adr/0005-long-term-memory.md).
 
+Update 2026-12-13: the synthetic demo-lifecycle checks below are complete.
+The historical model scores have not been rerun, the approximately 100-question
+Dutch subset remains incomplete, and no Azure ceiling was measured in this run.
+
 ## Summary and recommendation
 
 The all-local pipeline answers 68 of 72 Dutch recall questions on
@@ -74,7 +78,9 @@ Not measured:
 - Azure models, as a ceiling (needs consent for each run)
 - Hy-Memory as a Python baseline (optional in 0048)
 - real speech-to-text input and the live server stream
-- conversational forgetting, which does not exist yet (task 0053)
+- conversational forgetting in the historical 2026-10-18 model runs. It was
+  subsequently implemented for turn mode and is checked at the memory-service
+  boundary in the 2026-12-13 supplement; Pi conversational forgetting is separate.
 
 ## Method and hardware
 
@@ -156,6 +162,44 @@ model comparison are inflated by GPU sharing with other runs, so the latency
 table uses only runs that had the GPU to themselves.
 
 ## Results
+
+### Synthetic demo lifecycle (2026-12-13)
+
+Ten of ten offline interface checks pass. The test uses a new real SQLite file,
+then reopens it twice. The gate, extractor and reconciler are scripted; the
+embedder is a mock and no answer model or judge is called. It does not use
+downloaded personas or claim any model-quality score.
+
+The checks cover default consent, ingesting a Dutch drink preference and an
+unrelated Bingo fact, recall after restart without conversation history,
+correction from tea to coffee, not ingesting a forget command, deleting the
+preference while retaining Bingo, excluding the forgotten fact from transcript
+recall, persistence of deletion after another restart, and excluding assistant
+acknowledgements from extraction.
+
+The evaluation found that deleting only the active fact let old source
+transcripts restore it through `recall_memory`. The explicit conversational
+forget operation now atomically removes the matched item, its superseded
+versions, linked source turns and their paired replies. Existing deletion of
+unsupported inferred dependants is retained. Other facts and unrelated turns
+are preserved. A regression test first reproduced the returning transcripts
+and passes with the fix.
+
+Source turns are deleted as whole turns: if one utterance contains multiple
+facts, its transcript is removed, though unrelated derived facts remain.
+This is not a scrub of every possible paraphrase in unlinked historical
+assistant turns, an audit-log erasure or a change to the general
+`deleteItem`/manual controls. It does not enable a new forget tool in Pi.
+
+Preference correction intentionally keeps a dated superseded chain, rendered
+as "now ...; was ...". The old text's presence in that chain is expected, not
+an active outdated preference. The check therefore inspects the current item
+and superseded status, not just absence of an old word in the prompt.
+
+The reproduction command is in the
+[stack reference](../development-stack.md#evaluate-long-term-memory).
+This verifies storage/service behavior, not extraction or spoken answer quality
+with the recording model. No live speech or Windows run was performed.
 
 ### Synthetic Dutch set: extraction models
 
@@ -355,7 +399,8 @@ are unchanged from the first run:
 - **Forget requests were stored as memories.** PersonaMem's "ask to forget"
   turns became items such as "De gebruiker wil dat de assistent vergeet dat
   …", which repeat the fact the user wanted gone. The extractor now ignores
-  such requests. Acting on them is task 0053.
+  such requests. Acting on them was implemented later in task 0053; the
+  2026-12-13 supplement additionally fixes source-transcript recall.
 - **The gate threshold was set too high.** At 0.3 gemma4 e4b passed 88% of
   the worthy turns at 98% precision; the turns it missed were mostly short
   updates and episodes, which cost knowledge-update and recall questions. Its
@@ -421,8 +466,8 @@ are unchanged from the first run:
 
 ## Open items
 
-1. Conversational forgetting (task 0053), with forget cases in this
-   evaluation.
+1. Validate the memory lifecycle with the selected recording model and speech;
+   the offline supplement is not a live Pi conversational-forgetting journey.
 2. Tolerate prose before a `recall_memory` request, or use native tool calls,
    and measure the tool on assistant-content questions.
 3. Measure System 2 on longer histories (20+ sessions), with questions that

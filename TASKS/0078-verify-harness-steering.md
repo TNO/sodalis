@@ -1,6 +1,6 @@
 # 0078 Verify and complete harness steering/interruption behavior
 
-Status: open
+Status: done
 Priority: low
 Subsystem: assistant
 Depends on: 0070
@@ -33,3 +33,17 @@ Reuse the existing speech-interruption and caption behavior from
 
 This is a later interaction-quality task, blocked by the first completed
 sensor journey rather than a prerequisite for sensor acceptance.
+
+## Agent Notes
+
+- 2026-12-13: Verified the public workflow, route and browser orchestration
+  seams. Existing tests cover steering during model generation and tool work,
+  explicit cancellation/disconnection and settlement races. Added successive
+  correction/duplicate checks, occupied-slot cleanup with a late tool result,
+  and late TTS success/failure plus stale playback callbacks. Pi delivers
+  queued steering one at a time; no instantaneous active-tool preemption is
+  promised. The implementation already preserves these invariants, so no
+  runtime change was needed. Targeted suites passed: 68 server tests and 24
+  browser-orchestration tests, with two credential-dependent server skips.
+  Current ordering and limitations are recorded in
+  [the architecture](../docs/architecture/companion-harness.md#workflow-lifecycle-and-races).

@@ -91,6 +91,22 @@ without a path or query, since Caddy proxies the existing `/api/home/*` path.
 Keep external endpoints private and trusted. Browser code receives neither
 provider URLs nor credentials.
 
+### Measure mock harness latency
+
+This isolated evaluation uses the actual Pi workflow and preparation interfaces
+with a faux model and synthetic home tools. It reads no provider configuration
+and sends no external requests:
+
+```sh
+pnpm --filter @sodalis/server exec tsx src/assistant/harness/eval/latency.ts --repetitions 30
+```
+
+The JSON includes raw samples, cold/prepared p50/p95 timings and workflow
+budgets. Save raw output outside tracked files if needed. It measures workflow
+start to terminal text, not end-of-speech to audible playback; model inference
+and provider KV-cache behavior are not measured. See the
+[analysis and limits](evaluations/harness-latency.md).
+
 ### Use Pocket TTS on the Mac host
 
 Pocket TTS runs natively because its Metal backend is unavailable in Docker.
@@ -1000,6 +1016,21 @@ The database lives in the `memory_data` volume. `DELETE /api/memory/items/<id>`
 forgets one item; removing the volume forgets everything.
 
 ### Evaluate long-term memory
+
+For a small offline demo-lifecycle check, run:
+
+```sh
+pnpm --filter @sodalis/memory eval demo
+```
+
+This uses real file-backed SQLite with scripted extraction/reconciliation and
+a mock embedder, without reading model settings or making provider calls. It
+checks ingestion, recall after restart, preference correction, conversational
+forgetting, preservation of an unrelated Bingo fact and a second restart.
+JSON reports each check; a failed check produces a nonzero exit code. The
+temporary database is removed after the run. This is not LLM answer-quality
+or microphone evidence; see the
+[demo-lifecycle analysis](evaluations/memory.md#synthetic-demo-lifecycle-2026-12-13).
 
 `packages/memory/eval` holds the harness for the
 [memory evaluation](evaluations/memory.md); it does not run in `pnpm test`

@@ -118,7 +118,10 @@ a workflow cache. Recall remains bounded and health-filtered. Accepted input
 IDs make recording idempotent; only the final answer is recorded as assistant
 context, never as a fact source. Tool evidence, audit traces and complete Pi
 transcripts are not ingested. Failures are diagnosed, not invented memories.
-Compaction remains disabled. Conversational forgetting remains separate.
+Compaction remains disabled. Conversational forgetting remains separate:
+the [turn-mode handler](../../apps/server/README.md#long-term-memory)
+purges linked source transcripts and superseded versions, but Pi does not yet
+invoke that handler.
 
 ### Household startup context (0119)
 
@@ -732,6 +735,19 @@ Steering acceptance and finalization are serialized:
 - Explicit cancellation or stream disconnection aborts server work. Late
   callbacks/candidates cannot resume speech or contaminate a subsequent run.
   Disconnection cannot deliver a terminal event to the disconnected client.
+
+Task 0078's deterministic interface checks also cover successive corrections
+while a tool is blocked: Pi consumes the queued messages one at a time, and
+only the answer covering the last accepted input is delivered. A duplicate
+input ID is not submitted twice. Explicit cancellation reports its terminal
+event before a slow tool necessarily finishes; the resident slot remains
+occupied until abort cleanup settles. A premature replacement is rejected,
+and the subsequent workflow receives no cancelled tool results.
+
+At the browser boundary, a late success or failure from cancelled TTS and a
+playback callback for its old speech ID cannot change the newer speech state.
+These tests characterize event ordering with controlled promises, not a
+wall-clock interruption guarantee or a human microphone/voice rehearsal.
 
 ## Runtime details and limits
 

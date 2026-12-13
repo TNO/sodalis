@@ -100,6 +100,39 @@ describe("memory write path", () => {
     expect(await memoryService.forgetRequest("Ik vergeet mijn paraplu.")).toBeUndefined();
   });
 
+  it("forgets an ingested preference and its superseded transcript sources without deleting unrelated facts", async () => {
+    const tea = "Mijn drankvoorkeur is thee.";
+    const coffee = "Mijn drankvoorkeur is koffie.";
+    const bingo = "Ik speel iedere maandag Bingo.";
+    const { service: memoryService, memory } = await service({
+      extractor: new ScriptedExtractor(({ userTurn }) =>
+        [fact(userTurn, { layer: "L4", subject: userTurn === bingo ? "bingo" : "drankvoorkeur" })]),
+      reconciler: new ScriptedReconciler(({ item, neighbours }) => {
+        const previous = neighbours.find((entry) => entry.subject === item.subject);
+        return previous ? { action: "SUPERSEDE", targetId: previous.id } : { action: "ADD" };
+      }),
+    });
+    try {
+      memoryService.recordUserTurn({ sessionId: "learn", turnId: "1", text: tea });
+      memoryService.recordAssistantTurn({ sessionId: "learn", turnId: "1", text: tea });
+      memoryService.recordUserTurn({ sessionId: "learn", turnId: "2", text: bingo });
+      await memoryService.drain();
+      memoryService.recordUserTurn({ sessionId: "correct", turnId: "1", text: coffee });
+      await memoryService.drain();
+      expect((await memoryService.recall({ query: "drankvoorkeur" })).excerpts.length).toBeGreaterThan(0);
+      expect(await memoryService.forgetRequest("Vergeet mijn drankvoorkeur.")).toBe("deleted");
+      expect((await memoryService.recall({ query: "drankvoorkeur" })).excerpts).toEqual([]);
+      expect(memory.store.listItems().map(({ text }) => text)).toEqual([bingo]);
+      expect(memory.store.listTurns().map(({ text }) => text)).toEqual([bingo]);
+      expect(await memory.search("drankvoorkeur")).not.toEqual(expect.arrayContaining([
+        expect.objectContaining({ item: expect.objectContaining({ subject: "drankvoorkeur" }) }),
+      ]));
+    } finally {
+      await memoryService.stop();
+      memory.close();
+    }
+  });
+
   it("by default passes a turn the gate is only mildly confident about", async () => {
     const gate = new ScriptedGate((state) => ({ worthy: state.includes("Delft") ? 0.15 : 0.05 }));
     const { service: memoryService, traces } = await service({ gate });

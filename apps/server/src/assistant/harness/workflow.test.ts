@@ -1264,6 +1264,51 @@ describe("companion workflow", () => {
     expect(await started(h.start())).toMatchObject({ type: "answer", inputId: "input-2", text: "The living room is 21 degrees." });
   });
 
+  it("keeps successive corrections exactly once while a tool finishes, and answers the latest input", async () => {
+    const lookup = deferred();
+    const lookupStarted = deferred();
+    const graph = fakeGraph({
+      findEntities: vi.fn(async () => {
+        lookupStarted.resolve();
+        await lookup.promise;
+        return { status: "not_found" as const };
+      }),
+    });
+    const h = await harness({
+      graph,
+      responses: [
+        fauxAssistantMessage(fauxToolCall("find_entities", { query: "bedroom" })),
+        (context) => {
+          expect(userTexts(context).join("\n")).toContain("Nee, de keuken.");
+          return fauxAssistantMessage(fauxText("Ik zoek de keuken op."));
+        },
+        (context) => {
+          const text = userTexts(context).join("\n");
+          expect(text.match(/Nee, de keuken\./g)).toHaveLength(1);
+          expect(text.match(/Alleen de huidige meting\./g)).toHaveLength(1);
+          expect(text.indexOf("Nee, de keuken.")).toBeLessThan(text.indexOf("Alleen de huidige meting."));
+          return fauxAssistantMessage(fauxText("De huidige keukenmeting is niet beschikbaar."));
+        },
+      ],
+    });
+    const run = h.start();
+    try {
+      await lookupStarted.promise;
+      expect(h.workflows.steer("workflow-1", "input-2", "Nee, de keuken.")).toBe("accepted");
+      expect(h.workflows.steer("workflow-1", "input-3", "Alleen de huidige meting.")).toBe("accepted");
+      expect(h.workflows.steer("workflow-1", "input-2", "Nee, de keuken.")).toBe("duplicate");
+      expect(h.events.map(({ type }) => type)).toEqual(["started"]);
+      expect(graph.findEntities).toHaveBeenCalledOnce();
+      lookup.resolve();
+      expect(await started(run)).toMatchObject({ type: "answer", inputId: "input-3",
+        text: "De huidige keukenmeting is niet beschikbaar." });
+      expect(h.events.map(({ type }) => type)).toEqual(["started", "answer"]);
+    } finally {
+      lookup.resolve();
+      h.workflows.cancel("workflow-1");
+    }
+  });
+
   it("rejects steering after settlement so the desktop starts a new workflow", async () => {
     const h = await harness({ responses: [fauxAssistantMessage(fauxText("Done."))] });
     await started(h.start());
@@ -1325,6 +1370,46 @@ describe("companion workflow", () => {
     expect(h.events.map((event) => event.type)).toEqual(["started"]);
     expect(h.auditEvents.at(-1)).toMatchObject({ event: "workflow.terminal", outcome: "disconnected" });
     expect(h.workflows.activeCount).toBe(0);
+  });
+
+  it("waits for cancelled tool cleanup before reusing the resident slot and excludes its late result", async () => {
+    const lookup = deferred();
+    const lookupStarted = deferred();
+    const aborted = deferred();
+    const graph = fakeGraph({
+      findEntities: vi.fn(async (_query, signal) => {
+        lookupStarted.resolve();
+        signal?.addEventListener("abort", () => aborted.resolve(), { once: true });
+        await lookup.promise;
+        return { status: "not_found" as const };
+      }),
+    });
+    const h = await harness({ graph, responses: [
+      fauxAssistantMessage(fauxToolCall("find_entities", { query: "bedroom" })),
+    ] });
+    const run = h.start();
+    try {
+      await lookupStarted.promise;
+      expect(h.workflows.cancel("workflow-1")).toBe("cancelled");
+      expect(await started(run)).toMatchObject({ type: "cancelled" });
+      await aborted.promise;
+      expect(h.start({ workflowId: "too-early" }).status).toBe("conflict");
+      lookup.resolve();
+      await vi.waitFor(() => expect(h.workflows.activeCount).toBe(0));
+      h.faux.setResponses([(context) => {
+        expect(toolResultTexts(context)).toEqual([]);
+        expect(userTexts(context).at(-1)).toBe("Nieuwe vraag");
+        return fauxAssistantMessage(fauxText("Nieuw antwoord."));
+      }]);
+      expect(await started(h.start({ workflowId: "workflow-2", question: "Nieuwe vraag" })))
+        .toMatchObject({ type: "answer", workflowId: "workflow-2", text: "Nieuw antwoord." });
+      expect(h.events.filter(({ type }) => type !== "started").map(({ type }) => type))
+        .toEqual(["cancelled", "answer"]);
+    } finally {
+      lookup.resolve();
+      h.workflows.cancel("workflow-1");
+      h.workflows.cancel("workflow-2");
+    }
   });
 
   it("reports model errors and empty completions as explicit failures, with details only in developer logs", async () => {

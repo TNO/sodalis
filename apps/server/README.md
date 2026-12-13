@@ -846,7 +846,14 @@ transcript retention, lets users inspect, correct, and delete active memories,
 and delete transcripts without deleting derived memories. In turn mode, an
 explicit English or Dutch forget command is handled locally before model
 generation: only a clear unique lexical match is hard-deleted; ambiguous
-requests ask for clarification, and the request itself is not stored. The
+requests ask for clarification, and the request itself is not stored.
+Conversational forgetting atomically removes the matched item, its superseded
+versions and linked source turns with their paired user/assistant replies,
+so transcript recall cannot restore those sources. It does not delete whole
+sessions: unrelated turns and facts remain. A source utterance containing
+multiple facts is removed as a whole transcript turn, though unrelated
+derived facts remain. General item deletion through the management API is
+unchanged and does not perform this conversational source purge. The
 Pi workflow retains its existing memory boundary but does not yet use this
 turn-mode command handler.
 

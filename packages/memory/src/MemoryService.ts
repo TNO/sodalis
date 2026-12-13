@@ -228,7 +228,31 @@ export class MemoryService {
     if (!best) return "not_found";
     if (ranked[1] && best.score - ranked[1].score < 0.25) return "ambiguous";
     signal?.throwIfAborted();
-    return this.memory.deleteItem(best.id, "conversational-forget") ? "deleted" : "not_found";
+    return this.store.database.transaction(() => {
+      if (!this.store.getItem(best.id)) return "not_found";
+      const ids = this.store.database.db.prepare(`
+        WITH RECURSIVE forgotten(id) AS (
+          SELECT ?
+          UNION
+          SELECT l.to_id FROM item_links l JOIN forgotten f ON l.from_id = f.id
+          WHERE l.kind = 'supersedes'
+        )
+        SELECT id FROM forgotten
+      `).all(best.id).map((row) => Number(row.id));
+      const sources = ids.flatMap((id) => this.store.sourceTurns(id));
+      let transcripts = 0;
+      // Remove linked source turns and their paired replies, not whole sessions.
+      // Otherwise recall can restore the forgotten fact or its previous version.
+      for (const source of sources) {
+        transcripts += Number(this.store.database.db.prepare(`
+          DELETE FROM turns WHERE id = ? OR
+            (session_id = ? AND turn_id = ? AND role IN ('user', 'assistant'))
+        `).run(source.id, source.sessionId, source.turnId).changes);
+      }
+      for (const id of ids) this.memory.deleteItem(id, "conversational-forget");
+      this.store.audit("transcripts.forget", undefined, { count: transcripts });
+      return "deleted";
+    });
   }
 
   /** Stores an assistant turn as L1. Assistant text is context only, never a fact source. */
