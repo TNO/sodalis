@@ -121,3 +121,8 @@ solely because a lower-level unit test passes.
   subject to review. This does not verify playback, microphone, avatar
   animation or an end-to-end voice conversation. The documented Piper
   setup is in `docs/development-stack.md`.
+- 2026-12-13: Correction to the Phonon availability notes above: the earlier
+  check used Docker rather than Podman. The Phonon image is cached in Podman
+  and `sodalis-phonon` is running and healthy; no new model authorization
+  was needed. This does not establish that the recording scenarios have
+  been rehearsed with audible speech and a microphone.
