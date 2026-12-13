@@ -22,7 +22,7 @@ describe("memory settings", () => {
       const path = String(input);
       if (path === "/api/memory/status") {
         return response({
-          active: granted,
+          active: granted, consentRequired: true,
           consent: { memory: granted ? { granted: true } : null, health: null },
           retention: "90d",
           turns: 0,
@@ -55,6 +55,22 @@ describe("memory settings", () => {
     expect(document.body.textContent).toContain("geen toestemming om die informatie met familie");
   });
 
+  it("shows always-on memory honestly and permits health controls", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
+      String(input) === "/api/memory/status"
+        ? response({ active: true, consentRequired: false,
+          consent: { memory: null, health: { granted: true } }, retention: "90d", turns: 0 })
+        : response({ items: [] })));
+    m.mount(document.body, MemorySettings());
+    await vi.waitFor(() => expect(document.querySelectorAll(".memory-settings input[type=checkbox]")).toHaveLength(2));
+    const [memory, health] = document.querySelectorAll<HTMLInputElement>(".memory-settings input[type=checkbox]");
+    expect(memory!.checked).toBe(true);
+    expect(memory!.disabled).toBe(true);
+    expect(health!.checked).toBe(true);
+    expect(health!.disabled).toBe(false);
+    expect(document.body.textContent).toContain("Geheugen is altijd ingeschakeld");
+  });
+
   it("lets a user correct and delete an inspected memory", async () => {
     let text = "De gebruiker houdt van koffie.";
     let exists = true;
@@ -62,7 +78,7 @@ describe("memory settings", () => {
       const path = String(input);
       if (path === "/api/memory/status") {
         return response({
-          active: true,
+          active: true, consentRequired: true,
           consent: { memory: { granted: true }, health: null },
           retention: "90d",
           turns: 0,

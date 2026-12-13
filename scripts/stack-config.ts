@@ -157,6 +157,19 @@ export function resolveStack(settings: Settings): StackSelection {
         AZURE_TTS_URL: "", AZURE_TTS_KEY: "", AZURE_TTS_VOICE: "",
         MEMORY_EXTRACT_PROVIDER: settings.MEMORY_EXTRACT_PROVIDER || "openai-compatible",
       });
+      if ((settings.NODE_ENV?.trim() || "development") !== "production") {
+        Object.assign(environment, {
+          MEMORY_ENABLED: settings.MEMORY_ENABLED?.trim() || "true",
+          MEMORY_REQUIRE_CONSENT: settings.MEMORY_REQUIRE_CONSENT?.trim() || "false",
+          MEMORY_EMBED_BASE_URL: settings.MEMORY_EMBED_BASE_URL?.trim() || "http://host.docker.internal:11434/v1",
+          MEMORY_EMBED_MODEL: settings.MEMORY_EMBED_MODEL?.trim() || "qwen3-embedding:0.6b",
+          MEMORY_GATE_PROVIDER: settings.MEMORY_GATE_PROVIDER?.trim() || "pass-through",
+          MEMORY_EXTRACT_BASE_URL: settings.MEMORY_EXTRACT_BASE_URL?.trim() || "http://host.docker.internal:11434/v1",
+          MEMORY_EXTRACT_MODEL: settings.MEMORY_EXTRACT_MODEL?.trim() || "qwen3:14b",
+          MEMORY_EXTRACT_EXTRA_BODY: settings.MEMORY_EXTRACT_EXTRA_BODY?.trim()
+            || (settings.MEMORY_EXTRACT_MODEL?.trim() ? "" : '{"reasoning_effort":"none"}'),
+        });
+      }
     }
   }
   validateCompanionAuditSettings(settings);
@@ -171,6 +184,20 @@ export function resolveStack(settings: Settings): StackSelection {
     ? { COMPANION_HARNESS: settings.COMPANION_HARNESS } : settings);
   environment.HOME_SIMULATOR_BRIDGE_URL = homeSimulator
     ? `http://host.docker.internal:${homeSimulator.bridgePort}` : "";
+  const rules = settings.COMPANION_RULES_FILE?.trim();
+  if (rules && !isAbsolute(rules)) throw new Error("COMPANION_RULES_FILE must be an absolute file path on the Compose host.");
+  if (rules && environment.COMPANION_HARNESS !== "pi") throw new Error("COMPANION_RULES_FILE requires COMPANION_HARNESS=pi.");
+  if (rules && !homeSimulator) throw new Error("COMPANION_RULES_FILE requires HOME_PROVIDER=simulator.");
+  if (settings.COMPANION_RULES_DB?.trim()) throw new Error("Compose manages COMPANION_RULES_DB in its own persistent volume; leave it unset.");
+  environment.COMPANION_RULES_SOURCE = rules || "";
+  environment.COMPANION_RULES_FILE = rules ? "/data/rules/config.json" : "";
+  environment.COMPANION_RULES_DB = rules ? "/data/rules-state/rules.sqlite" : "";
+  const recordingDir = settings.COMPANION_RECORDING_STATE_DIR?.trim();
+  if (recordingDir && !rules) throw new Error("COMPANION_RECORDING_STATE_DIR requires COMPANION_RULES_FILE.");
+  if (recordingDir && environment.NODE_ENV === "production") throw new Error("Recording fixture cannot be enabled in production.");
+  if (recordingDir && !isAbsolute(recordingDir)) throw new Error("COMPANION_RECORDING_STATE_DIR must be an absolute path.");
+  environment.COMPANION_RECORDING_STATE_SOURCE = recordingDir || "";
+  environment.COMPANION_RECORDING_STATE_FILE = recordingDir ? "/data/recording/state.json" : "";
   environment.EMAIL_PROVIDER = validateEmailSettings(settings);
   for (const key of [
     "HOME_GRAPH_URL", "HOME_GRAPH_USER", "HOME_GRAPH_PASSWORD", "HOME_GRAPH_DATABASE",

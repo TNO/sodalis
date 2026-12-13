@@ -8,7 +8,8 @@ import { HomeSimulatorBridge } from "./homeSimulator.js";
 import { buildSimulatorHouseholdContext, renderHouseholdContext } from "./householdContext.js";
 import { createHomeTools } from "./tools.js";
 import { FileCompanionAuditWriter } from "./audit.js";
-import { CompanionWorkflows } from "./workflow.js";
+import { CompanionWorkflows, type CompanionSessionInput } from "./workflow.js";
+import { PreparedSession } from "./preparedSession.js";
 import { createMockEmailReader } from "./emailReader.js";
 import {
   validateCompanionAuditSettings,
@@ -24,6 +25,18 @@ export interface CompanionHarnessSettings extends LlmProviderSettings, Companion
 
 const DEFAULT_SCOPE = "cphs:simulation:couple-apartment";
 const DEFAULT_SQLITE_ENDPOINT = "local://simulation/timeseries.sqlite";
+
+function allowsPreparation(settings: CompanionHarnessSettings): boolean {
+  if (settings.LLM_PROVIDER === "mock") return true;
+  if (settings.LLM_PROVIDER !== "openai-compatible" || !settings.LLM_BASE_URL) return false;
+  try {
+    const url = new URL(settings.LLM_BASE_URL);
+    return url.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]", "host.docker.internal", "host.containers.internal"].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The companion workflows from environment settings, or undefined when the
@@ -71,52 +84,68 @@ export async function createCompanionHarnessFromEnv(
   } else if (!bridge) {
     console.warn("COMPANION_HARNESS=pi without HOME_GRAPH_URL: home tools report unavailable.");
   }
+  const createSession = async (input: CompanionSessionInput, isPreparing?: () => boolean) => {
+    const { budget, observeModelRequest, memory, requestSideSession, notificationOnly, desktopActions } = input;
+    const snapshot = bridge ? await buildSimulatorHouseholdContext(bridge, { timeZone }) : undefined;
+    let simulationTime = snapshot?.clock?.now;
+    const simulator = bridge ? {
+      bridge,
+      get simulationTime() { return simulationTime; },
+      refreshClock: async () => { simulationTime = await bridge.readClock(); },
+    } : undefined;
+    const emailReader = emailProvider === "mock" ? createMockEmailReader() : undefined;
+    const availableTools = createHomeTools({
+      ...(simulator ? { simulator } : {}),
+      ...(graph ? { graph } : {}),
+      ...(reader ? { reader } : {}),
+      ...(emailReader ? { emailReader } : {}),
+      budget,
+    });
+    const notificationTools = new Set(["query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda"]);
+    const tools = notificationOnly ? availableTools.filter(({ name }) => notificationTools.has(name)) : availableTools;
+    const authority = [...addressee, ...(notificationOnly
+      ? ["Notification-only authority: inform or suggest only. No device actions, app actions, confirmations, side sessions or automatic microphone/listening. Tool availability is host-restricted."]
+      : [])];
+    // Bytes conservatively bound tokens, including tool/history/prompt overhead.
+    const contextBudget = () => model.model.contextWindow - model.model.maxTokens -
+      Buffer.byteLength(JSON.stringify({ history: input.history, question: input.question,
+        desktop: desktopActions ? { actions: desktopActions.availableActions, context: desktopActions.appContext } : undefined,
+        tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) })) - 16_384;
+    return createCompanionSession({
+      model,
+      ...(desktopActions && !notificationOnly ? { desktopActions } : {}),
+      ...(requestSideSession ? { requestSideSession } : {}),
+      ...(memory ? { memory } : {}),
+      history: input.history,
+      tools,
+      ...(snapshot && bridge ? {
+        appendSystemPrompt: [...authority, renderHouseholdContext(snapshot, contextBudget(), isPreparing?.() ?? false)],
+        refreshContext: async () => {
+          const current = await buildSimulatorHouseholdContext(bridge, { timeZone });
+          simulationTime = current.clock?.now;
+          return [...authority, renderHouseholdContext(current, contextBudget())].join("\n\n");
+        },
+      } : { appendSystemPrompt: authority, ...(isPreparing ? { refreshContext: async () => authority.join("\n\n") } : {}) }),
+      ...(observeModelRequest ? { observeModelRequest } : {}),
+      ...(isPreparing ? { isPreparing } : {}),
+    });
+  };
+  const preparation = allowsPreparation(settings)
+    ? new PreparedSession(model, options.memoryForSession, createSession)
+    : undefined;
   return new CompanionWorkflows({
     ...options,
     maxConcurrentWorkflows: 1,
     ...(auditEnabled ? { audit: new FileCompanionAuditWriter() } : {}),
-    createSession: async ({ history, question, budget, observeModelRequest, memory, requestSideSession, notificationOnly, desktopActions }) => {
-      const snapshot = bridge ? await buildSimulatorHouseholdContext(bridge, { timeZone }) : undefined;
-      let simulationTime = snapshot?.clock?.now;
-      const simulator = bridge ? {
-        bridge,
-        get simulationTime() { return simulationTime; },
-        refreshClock: async () => { simulationTime = await bridge.readClock(); },
-      } : undefined;
-      const emailReader = emailProvider === "mock" ? createMockEmailReader() : undefined;
-      const availableTools = createHomeTools({
-        ...(simulator ? { simulator } : {}),
-        ...(graph ? { graph } : {}),
-        ...(reader ? { reader } : {}),
-        ...(emailReader ? { emailReader } : {}),
-        budget,
-      });
-      const notificationTools = new Set(["query_sensor_data", "get_context", "query_ontology", "query_weather", "get_agenda"]);
-      const tools = notificationOnly ? availableTools.filter(({ name }) => notificationTools.has(name)) : availableTools;
-      const authority = [...addressee, ...(notificationOnly
-        ? ["Notification-only authority: inform or suggest only. No device actions, app actions, confirmations, side sessions or automatic microphone/listening. Tool availability is host-restricted."]
-        : [])];
-      // Bytes conservatively bound tokens, including tool/history/prompt overhead.
-      const contextBudget = model.model.contextWindow - model.model.maxTokens -
-        Buffer.byteLength(JSON.stringify({ history, question, desktop: desktopActions ? { actions: desktopActions.availableActions, context: desktopActions.appContext } : undefined,
-          tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })) })) - 16_384;
-      return createCompanionSession({
-        model,
-        ...(desktopActions && !notificationOnly ? { desktopActions } : {}),
-        ...(requestSideSession ? { requestSideSession } : {}),
-        ...(memory ? { memory } : {}),
-        history,
-        tools,
-        ...(snapshot && bridge ? {
-          appendSystemPrompt: [...authority, renderHouseholdContext(snapshot, contextBudget)],
-          refreshContext: async () => {
-            const current = await buildSimulatorHouseholdContext(bridge, { timeZone });
-            simulationTime = current.clock?.now;
-            return [...authority, renderHouseholdContext(current, contextBudget)].join("\n");
-          },
-        } : { appendSystemPrompt: authority }),
-        ...(observeModelRequest ? { observeModelRequest } : {}),
-      });
+    ...(preparation ? { preparation } : {}),
+    createSession: async (input) => {
+      if (input.notificationOnly) {
+        await preparation?.cancelAll();
+      } else {
+        const prepared = await preparation?.claim(input);
+        if (prepared) return prepared;
+      }
+      return createSession(input);
     },
   });
 }

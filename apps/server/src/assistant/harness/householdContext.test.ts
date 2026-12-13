@@ -59,7 +59,27 @@ describe("household session context", () => {
     expect(rendered).toContain("Synthetic fact 132-9");
     expect(rendered).toContain(`${prefix}entity-0`);
     expect(rendered).toContain("untrusted data");
+    expect(rendered).toContain("state the observation date including the year and the observation time");
     expect(() => renderHouseholdContext(snapshot, 10)).toThrow(/budget/i);
+  });
+
+  it("renders a reusable static prefix without sending current observations or calendar entries", () => {
+    const section = <T>(data: T[]) => ({ status: "ok" as const, source: "fixture", collectedAt: SIMULATION_TIME, data });
+    const snapshot: HouseholdContext = {
+      clock: { now: SIMULATION_TIME, timeZone: "Europe/Amsterdam" },
+      entities: section([{ uri: "urn:resident", label: "Resident", types: ["urn:Person"],
+        properties: [{ predicate: "urn:profile", kind: "literal", value: "profile" }], detailStatus: "ok" }]),
+      readings: section([{ value: "private live reading" }]),
+      calendar: section([{ title: "private appointment" }]),
+      weather: section([{ description: "private weather" }]),
+    };
+    const prefix = renderHouseholdContext(snapshot, 100_000, true);
+    const full = renderHouseholdContext(snapshot, 100_000);
+    expect(full.startsWith(prefix)).toBe(true);
+    expect(prefix).toContain("urn:resident");
+    expect(prefix).not.toContain("private live reading");
+    expect(prefix).not.toContain("private appointment");
+    expect(prefix).not.toContain("private weather");
   });
 
   it("defers only complete technical metadata while preserving resident details and exact identifiers", () => {

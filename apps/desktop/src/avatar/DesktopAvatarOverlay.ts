@@ -156,6 +156,7 @@ export const DesktopAvatarOverlay =
       | ((controller: SpeechInputController | undefined) => void)
       | undefined;
     let avatarScene: AvatarSceneHandle | undefined;
+    let avatarReady = false;
     let onGeometryChange: (() => void) | undefined;
     let conversationOpen = false;
     let notificationOpen = false;
@@ -889,10 +890,11 @@ export const DesktopAvatarOverlay =
             speechInputListener?.(speechInput);
             if (conversation instanceof WorkflowConversationOrchestrator) {
               const workflowConversation = conversation;
+              if (avatarReady) workflowConversation.prepare();
               householdNotifications = new HouseholdNotificationPoller({
                 client: new ServerNotificationClient({ baseUrl: speechApiBaseUrl }),
                 sessionId: workflowConversation.sessionId,
-                busy: () => !avatarScene || conversationOpen || notificationOpen || microphoneWasActive || speechOutputActive ||
+                busy: () => !avatarReady || conversationOpen || notificationOpen || microphoneWasActive || speechOutputActive ||
                   Boolean(pendingConfirmation) || workflowConversation.notificationBusy,
                 deliver: (text) => workflowConversation.notifyHousehold(text),
                 onError: (error) => console.error("Household notifications unavailable:", error),
@@ -947,7 +949,10 @@ export const DesktopAvatarOverlay =
         if (conversationOpen || notificationOpen) {
           presentation?.setMode("ambient");
         }
-        if (conversation instanceof WorkflowConversationOrchestrator) conversation.cancelTurn(true);
+        if (conversation instanceof WorkflowConversationOrchestrator) {
+          conversation.cancelTurn(true);
+          conversation.dispose();
+        }
         else conversation?.cancelTurn();
         conversation = undefined;
         conversationOpen = false;
@@ -979,6 +984,13 @@ export const DesktopAvatarOverlay =
               scene.controller.setState("listening");
             }
             vnode.attrs.onScene?.(scene);
+          },
+          onReady(ready: boolean) {
+            avatarReady = ready;
+            if (conversation instanceof WorkflowConversationOrchestrator) {
+              if (ready) conversation.prepare();
+              else conversation.pausePreparation();
+            }
           },
           gazeOverlay: vnode.attrs.gazeOverlay,
           showGazeTarget: vnode.attrs.showGazeTarget,

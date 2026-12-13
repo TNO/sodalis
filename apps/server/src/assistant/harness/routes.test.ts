@@ -20,6 +20,7 @@ import { createHomeTools } from "./tools.js";
 import type { CompanionAuditEvent } from "./audit.js";
 import { CompanionWorkflows } from "./workflow.js";
 import { ServerWorkflowClient } from "@sodalis/assistant";
+import { fakeHomeSimulator, SIMULATION_TIME } from "./homeSimulator.test-support.js";
 
 const start = {
   sessionId: "session-1",
@@ -88,6 +89,70 @@ async function blockedWorkflows(auditEvents?: CompanionAuditEvent[]) {
 }
 
 describe("companion workflow routes", () => {
+  it("prepares a local Pi session with the actual tools, then refreshes context for the resident", async () => {
+    const { createServer } = await import("node:http");
+    const bridge = await fakeHomeSimulator();
+    bridge.replies.set("/tools/get_context", { body: { entities: [], has_more: false } });
+    bridge.replies.set("/observations/latest", { body: { simulationTime: SIMULATION_TIME, truncated: false,
+      readings: [{ sensor_uri: "urn:sensor", target_uri: "urn:room", property: "Temperature", value: 21 }] } });
+    const requests: { messages: { role: string; content: string }[]; tools: unknown[] }[] = [];
+    const server = createServer(async (request, response) => {
+      let raw = "";
+      for await (const chunk of request) raw += String(chunk);
+      requests.push(JSON.parse(raw));
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      const chunk = (delta: object, finish: string | null) =>
+        `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+      response.end(`${chunk({ role: "assistant", content: requests.length === 1 ? "READY" : "Hallo." }, null)}${chunk({}, "stop")}data: [DONE]\n\n`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as { port: number };
+      const workflows = (await createCompanionHarnessFromEnv({
+        COMPANION_HARNESS: "pi", LLM_PROVIDER: "openai-compatible",
+        LLM_BASE_URL: `http://127.0.0.1:${port}/v1`, LLM_MODEL: "fixture",
+        HOME_SIMULATOR_BRIDGE_URL: bridge.url,
+      }))!;
+      const app = createAssistantApp({ workflows });
+      const actions = [{ id: "mail.send", description: "Send mail", risk: "external-effect",
+        requiresConfirmation: true, inputSchema: { type: "object", properties: {} } }];
+      const preparation = await post(app, "/api/assistant/workflows/prepare", {
+        sessionId: start.sessionId, availableActions: actions,
+      });
+      expect(await preparation.json()).toEqual({ status: "preparing" });
+      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const response = await post(app, "/api/assistant/workflows", { ...start, availableActions: actions });
+      expect(events(await response.text()).at(-1)).toMatchObject({ type: "answer", text: "Hallo." });
+      expect(requests).toHaveLength(2);
+      const [warm, actual] = requests;
+      expect(warm!.tools).toEqual(actual!.tools);
+      expect(actual!.messages[0]!.content.startsWith(warm!.messages[0]!.content)).toBe(true);
+      expect(JSON.stringify(warm!.messages)).not.toContain("urn:sensor");
+      expect(JSON.stringify(actual!.messages)).toContain("urn:sensor");
+      expect(JSON.stringify(actual!.messages)).toMatch(/nothing to do yet/i);
+      expect(JSON.stringify(actual!.messages)).toContain(start.messages[0]!.content);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await bridge.close();
+    }
+  });
+
+  it("does not automatically prepare a remote model", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const workflows = (await createCompanionHarnessFromEnv({
+        COMPANION_HARNESS: "pi", LLM_PROVIDER: "openai-compatible",
+        LLM_BASE_URL: "https://example.com/v1", LLM_MODEL: "remote",
+      }))!;
+      const response = await post(createAssistantApp({ workflows }), "/api/assistant/workflows/prepare", {
+        sessionId: start.sessionId, availableActions: [],
+      });
+      expect(await response.json()).toEqual({ status: "disabled" });
+    } finally { warn.mockRestore(); }
+  });
+
   it("dispatches native calendar tools through the owning desktop action channel", async () => {
     const faux = fauxProvider();
     const modelRuntime = await ModelRuntime.create({

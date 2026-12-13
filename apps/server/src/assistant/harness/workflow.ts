@@ -75,19 +75,25 @@ export type WorkflowStartResult =
 export type SteerResult = "accepted" | "duplicate" | "not_running" | "conflict";
 export type CancelResult = "cancelled" | "not_running";
 
+export interface CompanionSessionInput {
+  readonly history: readonly ConversationMessage[];
+  readonly question: string;
+  readonly budget: ToolBudget;
+  readonly observeModelRequest?: (observation: CompanionModelRequestObservation) => void;
+  readonly memory?: MemoryService;
+  readonly sessionId: string;
+  readonly notificationOnly: boolean;
+  readonly requestSideSession?: SideSessionRequest;
+  readonly desktopActions?: DesktopActionSession;
+}
+
 export interface CompanionWorkflowsOptions {
   /** Creates the session for one workflow, with tools bound to `budget`. */
-  readonly createSession: (input: {
-    readonly history: readonly ConversationMessage[];
-    readonly question: string;
-    readonly budget: ToolBudget;
-    readonly observeModelRequest?: (observation: CompanionModelRequestObservation) => void;
-    readonly memory?: MemoryService;
-    readonly sessionId: string;
-    readonly notificationOnly: boolean;
-    readonly requestSideSession?: SideSessionRequest;
-    readonly desktopActions?: DesktopActionSession;
-  }) => Promise<AgentSession>;
+  readonly createSession: (input: CompanionSessionInput) => Promise<AgentSession>;
+  readonly preparation?: {
+    prepare(sessionId: string, actions: readonly AvailableAppAction[]): boolean;
+    cancel(sessionId: string): void;
+  };
   /** Trusted host binding; never selected by a model or request payload. */
   readonly memoryForSession?: (sessionId: string) => MemoryService | undefined;
   readonly limits?: Partial<WorkflowLimits>;
@@ -952,6 +958,16 @@ export class CompanionWorkflows {
   constructor(private readonly options: CompanionWorkflowsOptions) {
     this.limits = { ...WORKFLOW_LIMITS, ...options.limits };
     this.maxConcurrentWorkflows = options.maxConcurrentWorkflows ?? 4;
+  }
+
+  prepare(sessionId: string, actions: readonly AvailableAppAction[]): "preparing" | "busy" | "disabled" {
+    if (!this.options.preparation) return "disabled";
+    if (this.runs.size > 0 || this.foregroundRequests > 0) return "busy";
+    return this.options.preparation.prepare(sessionId, actions) ? "preparing" : "busy";
+  }
+
+  cancelPreparation(sessionId: string): void {
+    this.options.preparation?.cancel(sessionId);
   }
 
   recordNotificationDelivery(sessionId: string, turnId: string, text: string): void {

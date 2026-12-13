@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAsterCalendar, createAsterDesktopHost, registerAsterDiagnosticsApp, type CalendarEventInput } from "./index.js";
+import { createAsterCalendar, createAsterDesktopHost, registerAsterDemoMailApp, registerAsterDiagnosticsApp, type CalendarEventInput } from "./index.js";
 
 describe("Aster desktop host", () => {
   let iframe: HTMLIFrameElement | undefined;
@@ -84,6 +84,7 @@ describe("Aster desktop host", () => {
       booted: true, ready: Promise.resolve(), apps, openApp: vi.fn(),
       register: (id: string, value: typeof app) => { app = value; apps.set(id, { id, ...value }); },
     });
+
     const cleanup = vi.fn();
     const mount = vi.fn(() => cleanup);
     await registerAsterDiagnosticsApp(iframe!, mount);
@@ -96,6 +97,23 @@ describe("Aster desktop host", () => {
     expect(mount).toHaveBeenCalledWith(body);
     onClose!();
     expect(cleanup).toHaveBeenCalledOnce();
+  });
+
+  it("registers and opens only the Sodalis-owned demo mail surface", async () => {
+    const apps = new Map<string, object>();
+    let app: { mount: (window: { body: HTMLElement; addCleanup: (fn: () => void) => void }) => void } | undefined;
+    const openApp = vi.fn(() => ({ ready: Promise.resolve() }));
+    const host = connect({
+      booted: true, ready: Promise.resolve(), apps, openApp,
+      register: (id: string, value: typeof app) => { app = value; apps.set(id, { id, ...value }); },
+    });
+    const mount = vi.fn(() => () => {});
+    await registerAsterDemoMailApp(iframe!, mount);
+    await host.openApplication("sodalis-demo-mail");
+    expect(openApp).toHaveBeenCalledWith("sodalis-demo-mail");
+    const body = document.createElement("div");
+    app!.mount({ body, addCleanup: () => {} });
+    expect(mount).toHaveBeenCalledWith(body);
   });
 
   it("returns semantic context only for the focused trusted app", async () => {

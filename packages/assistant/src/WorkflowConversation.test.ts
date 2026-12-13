@@ -114,6 +114,22 @@ function contents(messages: readonly ConversationMessage[]) {
 }
 
 describe("workflow conversation", () => {
+  it("prepares after readiness, replenishes after a workflow and cancels on disposal", async () => {
+    const h = setup();
+    const prepare = vi.fn(async () => "preparing" as const);
+    const cancelPreparation = vi.fn(async () => {});
+    h.client.prepare = prepare;
+    h.client.cancelPreparation = cancelPreparation;
+    h.conversation.prepare();
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(1));
+    expect(prepare).toHaveBeenCalledWith("session-1", []);
+    await h.conversation.submitUserMessage("Hallo");
+    h.workflows[0]!.answer("Hoi");
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(2));
+    h.conversation.dispose();
+    await vi.waitFor(() => expect(cancelPreparation).toHaveBeenCalledWith("session-1"));
+  });
+
   it("keeps all details of a multi-step appointment in subsequent workflow requests", async () => {
     const { conversation, workflows } = setup();
     const turns = [

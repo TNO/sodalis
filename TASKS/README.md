@@ -143,6 +143,7 @@ index entry. Broader durable-run and hands-free tasks remain separate.
 - [x] [0118 Coordinate foreground and side sessions](0118-session-coordination.md) *(safe pause, one execution/voice owner, in-process resume)*
 - [x] [0119 Build fresh household session context](0119-household-session-context.md) *(full available sourced snapshot, replacement seam, fresh-clock reads; simulator-first)*
 - [x] [0120 Add reactive household rules and durable triggers](0120-reactive-household-rules.md) *(persistent deadlines, notification-only, no automatic listening; native opt-in)*
+- [ ] [0121 Prepare the recording scenarios](0121-prepare-recording-scenarios.md) *(fridge, visible mock mail, calendar, temperature, integration and rehearsal)*
 
 ## Long-term memory and future scale
 

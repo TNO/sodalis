@@ -9,6 +9,7 @@ interface Consent {
 
 interface MemoryStatus {
   readonly active: boolean;
+  readonly consentRequired: boolean;
   readonly consent: Record<ConsentKind, Consent | null>;
   readonly retention: Retention;
   readonly turns: number;
@@ -156,12 +157,15 @@ export const MemorySettings = (): m.Component => {
         status ? [
           m("label.memory-settings-toggle", [
             m("input[type=checkbox]", {
-              checked: status.consent.memory?.granted === true,
-              disabled: loading,
+              checked: status.active,
+              disabled: loading || status.consentRequired === false,
               onchange: (event: Event) => void updateConsent("memory", (event.currentTarget as HTMLInputElement).checked),
             }),
             m("span", "Sodalis mag mijn herinneringen gebruiken"),
           ]),
+          status.consentRequired === false
+            ? m("p", "Geheugen is altijd ingeschakeld in deze configuratie.")
+            : null,
           m("label.memory-settings-field", [
             m("span", "Gespreksteksten bewaren"),
             m("select", {
@@ -177,11 +181,11 @@ export const MemorySettings = (): m.Component => {
             ]),
           ]),
           m("div.memory-settings-health", [
-            m("p", "Gezondheidsinformatie, zoals diagnoses, medicatie of mobiliteit, wordt alleen onthouden na een aparte keuze. Dit geeft geen toestemming om die informatie met familie, zorgverleners of andere diensten te delen."),
+            m("p", "Gezondheidsinformatie, zoals diagnoses, medicatie of mobiliteit, wordt alleen onthouden als gezondheidsherinneringen zijn toegestaan. Dit geeft geen toestemming om die informatie met familie, zorgverleners of andere diensten te delen."),
             m("label.memory-settings-toggle", [
               m("input[type=checkbox]", {
                 checked: status.consent.health?.granted === true,
-                disabled: loading || !status.consent.memory?.granted,
+                disabled: loading || !status.active,
                 onchange: (event: Event) => void updateConsent("health", (event.currentTarget as HTMLInputElement).checked),
               }),
               m("span", "Gezondheidsherinneringen toestaan"),

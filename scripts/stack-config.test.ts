@@ -26,6 +26,66 @@ const flagOff = {
 };
 
 describe("development stack selection", () => {
+  it("configures an explicit simulator rule file without exposing it to other services", () => {
+    const selected = resolveStack({
+      ...base, COMPANION_HARNESS: "pi", COMPANION_RULES_FILE: "/srv/demo/rules.json",
+    });
+
+    expect(selected.environment).toMatchObject({
+      COMPANION_RULES_SOURCE: "/srv/demo/rules.json",
+      COMPANION_RULES_FILE: "/data/rules/config.json",
+      COMPANION_RULES_DB: "/data/rules-state/rules.sqlite",
+    });
+    expect(() => resolveStack({ ...base, COMPANION_RULES_FILE: "rules.json" })).toThrow(/absolute/);
+    expect(() => resolveStack({ ...base, COMPANION_RULES_FILE: "/srv/demo/rules.json" })).toThrow(/COMPANION_HARNESS/);
+    expect(() => resolveStack({
+      ...flagOff, COMPANION_HARNESS: "pi", COMPANION_RULES_FILE: "/srv/demo/rules.json",
+    })).toThrow(/HOME_PROVIDER/);
+    expect(resolveStack(base).environment.COMPANION_RULES_SOURCE).toBe("");
+  });
+
+  it("only enables a synthetic recording fixture explicitly outside production", () => {
+    const settings = { ...base, COMPANION_HARNESS: "pi", COMPANION_RULES_FILE: "/srv/demo/rules.json" };
+    const selected = resolveStack({ ...settings, COMPANION_RECORDING_STATE_DIR: "/srv/demo/state" });
+    expect(selected.environment).toMatchObject({
+      COMPANION_RECORDING_STATE_SOURCE: "/srv/demo/state",
+      COMPANION_RECORDING_STATE_FILE: "/data/recording/state.json",
+    });
+    expect(() => resolveStack({ ...settings, NODE_ENV: "production", COMPANION_RECORDING_STATE_DIR: "/srv/demo/state" }))
+      .toThrow(/production/);
+    expect(() => resolveStack({ ...base, COMPANION_RECORDING_STATE_DIR: "/srv/demo/state" }))
+      .toThrow(/COMPANION_RULES_FILE/);
+    expect(() => resolveStack({ ...settings, COMPANION_RECORDING_STATE_DIR: "relative" })).toThrow(/absolute/);
+  });
+
+  it("enables local development memory without consent while respecting explicit settings", () => {
+    const local = resolveStack({ ...base, SODALIS_PROVIDER_MODE: "local" }).environment;
+    expect(local).toMatchObject({
+      MEMORY_ENABLED: "true",
+      MEMORY_REQUIRE_CONSENT: "false",
+      MEMORY_EMBED_BASE_URL: "http://host.docker.internal:11434/v1",
+      MEMORY_EMBED_MODEL: "qwen3-embedding:0.6b",
+      MEMORY_GATE_PROVIDER: "pass-through",
+      MEMORY_EXTRACT_BASE_URL: "http://host.docker.internal:11434/v1",
+      MEMORY_EXTRACT_MODEL: "qwen3:14b",
+      MEMORY_EXTRACT_EXTRA_BODY: '{"reasoning_effort":"none"}',
+    });
+    const overridden = resolveStack({
+      ...base, SODALIS_PROVIDER_MODE: "local",
+      MEMORY_ENABLED: "false", MEMORY_REQUIRE_CONSENT: "true",
+      MEMORY_EMBED_MODEL: "custom-embed", MEMORY_GATE_PROVIDER: "openai-compatible",
+      MEMORY_EXTRACT_MODEL: "custom-extract",
+    }).environment;
+    expect(overridden).toMatchObject({
+      MEMORY_ENABLED: "false", MEMORY_REQUIRE_CONSENT: "true",
+      MEMORY_EMBED_MODEL: "custom-embed", MEMORY_GATE_PROVIDER: "openai-compatible",
+      MEMORY_EXTRACT_MODEL: "custom-extract",
+    });
+    expect(resolveStack({ ...base, SODALIS_PROVIDER_MODE: "local", NODE_ENV: "production" })
+      .environment.MEMORY_ENABLED).toBeUndefined();
+    expect(resolveStack(base).environment.MEMORY_ENABLED).toBeUndefined();
+  });
+
   it("passes the configured preferred name through to the AI service", () => {
     const selected = resolveStack({ ...base, COMPANION_HARNESS: "pi", COMPANION_USER_NAME: "Alex" });
     expect(selected.environment.COMPANION_USER_NAME).toBe("Alex");

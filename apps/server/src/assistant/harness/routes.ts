@@ -41,6 +41,22 @@ export function registerWorkflowRoutes(
   app: Hono,
   workflows: CompanionWorkflows,
 ): void {
+  app.post("/api/assistant/workflows/prepare", async (context) => {
+    const payload = await readJsonObject(context);
+    if (payload instanceof Response) return payload;
+    const actions = readAvailableActions(payload.availableActions);
+    if (!isId(payload.sessionId) || actions === null) return errorResponse(context, "Preparation request is invalid.", 400);
+    return context.json({ status: workflows.prepare(payload.sessionId, actions ?? []) }, 202);
+  });
+
+  app.post("/api/assistant/workflows/prepare/cancel", async (context) => {
+    const payload = await readJsonObject(context);
+    if (payload instanceof Response) return payload;
+    if (!isId(payload.sessionId)) return errorResponse(context, "Preparation request is invalid.", 400);
+    workflows.cancelPreparation(payload.sessionId);
+    return context.json({ status: "cancelled" });
+  });
+
   app.post("/api/assistant/workflows", async (context) => {
     const payload = await readJsonObject(context);
     if (payload instanceof Response) return payload;

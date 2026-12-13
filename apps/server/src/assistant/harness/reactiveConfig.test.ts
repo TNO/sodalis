@@ -38,4 +38,42 @@ describe("reactive runtime configuration", () => {
     expect(() => parseReactiveRulesConfig(missing)).toThrow(/Unknown fact/);
     expect(() => parseReactiveRulesConfig({ ...parseReactiveRulesConfig(example()), timeZone: "imaginary/time" })).toThrow();
   });
+
+  it("uses an explicitly selected recording fixture and refuses it in production", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sodalis-recording-config-"));
+    const file = join(dir, "rules.json");
+    const state = join(dir, "state.json");
+    const config = parseReactiveRulesConfig(JSON.parse(readFileSync(
+      new URL("../../../examples/recording-fridge-rules.json", import.meta.url), "utf8",
+    )));
+    writeFileSync(file, JSON.stringify(config));
+    writeFileSync(state, JSON.stringify({ fridgeOpen: true, kitchenOccupied: false }));
+    const workflows = new CompanionWorkflows({ createSession: async () => { throw new Error("No model should be called."); } });
+    const queued = vi.spyOn(workflows, "enqueueNotification");
+    const settings = {
+      COMPANION_RULES_FILE: file, COMPANION_RULES_DB: join(dir, "rules.sqlite"),
+      COMPANION_RECORDING_STATE_FILE: state, HOME_SIMULATOR_BRIDGE_URL: "http://127.0.0.1:1",
+    };
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-14T09:00:00Z"));
+    let runtime: Awaited<ReturnType<typeof createReactiveRuntimeFromEnv>>;
+    try {
+      await expect(createReactiveRuntimeFromEnv({ ...settings, NODE_ENV: "production" }, workflows)).rejects.toThrow(/production/);
+      await expect(createReactiveRuntimeFromEnv({ ...settings, COMPANION_RECORDING_STATE_FILE: "relative.json" }, workflows)).rejects.toThrow(/absolute/);
+      runtime = await createReactiveRuntimeFromEnv(settings, workflows);
+      expect(runtime).toBeDefined();
+      await runtime!.tick();
+      vi.advanceTimersByTime(60_000);
+      await runtime!.tick();
+      expect(runtime!.engine.pending()).toHaveLength(1);
+      await runtime!.poll("avatar", false);
+      expect(queued).toHaveBeenCalledOnce();
+      expect(queued.mock.calls[0]![0].messages[0]!.content).toContain("geen Home Simulator-telemetrie");
+      expect(queued.mock.calls[0]![0].messages[0]!.content).toContain("historische replay");
+    } finally {
+      runtime?.close();
+      vi.useRealTimers();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

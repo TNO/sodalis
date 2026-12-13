@@ -171,13 +171,29 @@ The entity catalogue precedes collection times, replay clock and current
 observations in the prompt so an unchanged prefix can be reused by an
 OpenAI-compatible provider that supports prefix caching. The active desktop
 app is untrusted context after the household data rather than part of a tool
-schema, so changing apps alone does not change that schema. This is not a
-guarantee: earlier tool schemas, model templates, profile changes, eviction
-and provider settings affect cache hits. Pi sessions remain per-workflow.
-Sodalis does not proactively prefill the model: desktop action schemas are not
-known until a workflow starts, and provider-managed cache retention and
-deletion are not controlled by Sodalis. Model-provider caches may retain
-sensitive context; deployment and deletion policy must account for that.
+schema, so changing apps alone does not change that schema.
+
+After the avatar and desktop actions are ready, Sodalis prepares one Pi
+session with a host-authored instruction to wait. It supplies the normal tool
+schemas but blocks every tool and omits memory retrieval while preparing. The
+model sees the static entity prefix, not live readings, weather or calendar.
+The reserve is claimed only by its owning desktop session when action schemas
+and memory ownership still match; a real workflow supplies its own callbacks,
+conversation history and fresh household snapshot before asking the question.
+An unfinished or mismatched reserve is discarded and the normal workflow
+starts instead. The desktop requests another reserve after a workflow and
+periodically while idle; it cancels the reserve when the avatar is removed.
+Reserves expire after five minutes, and notifications take priority.
+
+Automatic prefill is restricted to the mock provider or HTTP endpoints on
+localhost, loopback, `host.docker.internal` or `host.containers.internal`.
+Those hostnames identify the configured endpoint, not whether a proxy forwards
+requests elsewhere; deployments must ensure it really is local. No automatic
+prefill is sent directly to a remote or cloud endpoint. Provider-managed cache
+retention and deletion are outside Sodalis's control and may include resident
+profiles and disk storage. Cache reuse is best-effort: tool schemas, model
+templates, changed profiles, eviction and provider settings affect hits.
+Preparation does not eliminate the fresh snapshot read at claim time.
 
 Upstream capability requests, if the selected dataset lacks the needed data:
 provide explicit room/connection and sensor-placement properties; full

@@ -125,9 +125,13 @@ export class MemoryService {
     return this.memory.store;
   }
 
+  get consentRequired(): boolean {
+    return this.options.requireConsent !== false;
+  }
+
   /** Whether turns may be stored and memories used. */
   active(): boolean {
-    return this.options.requireConsent === false || this.store.hasConsent("memory");
+    return !this.consentRequired || this.store.hasConsent("memory");
   }
 
   /** Recovers interrupted jobs, purges expired transcripts, and resumes the queue. */

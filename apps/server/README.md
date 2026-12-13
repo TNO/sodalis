@@ -269,8 +269,10 @@ new microphone activation, appliance control or confirmation authority.
 Existing provider selections apply: enabling rules permits eligible reminders
 to invoke that configured model and speech provider. Use local/mock providers
 for development; do not run a cloud selection without the required consent.
-Compose currently does **not** provision the rules file/database mount; these
-instructions describe native startup, not a delivered Compose deployment.
+For Compose, set only `COMPANION_RULES_FILE` to an absolute path on the host.
+The stack launcher mounts it read-only and stores rule state in a separate
+persistent Compose volume; leave `COMPANION_RULES_DB` unset. The file requires
+`COMPANION_HARNESS=pi` and `HOME_PROVIDER=simulator`. Rules remain opt-in.
 
 Copy [`examples/household-rules.json`](examples/household-rules.json) outside
 the public repository. All example rules are disabled, and every sensor and
@@ -281,6 +283,49 @@ IDs, overlapping predicates, unknown facts or mismatched timezones fail startup.
 `HOUSEHOLD_TIME_ZONE` defaults to `Europe/Amsterdam` and must match the JSON.
 Change `generation` when replacing a replay/scenario without rewinding time;
 the current bridge exposes no scenario identity to detect that automatically.
+
+For a **synthetic recording only**, the development stack can instead read a
+local fridge fixture. This is not Home Simulator telemetry and is unavailable
+in production. Create a private directory with `state.json` containing
+`{"fridgeOpen":false,"kitchenOccupied":false}`, then set these absolute paths
+in the stack's `.env` (with Pi and the simulator selected):
+
+```dotenv
+COMPANION_RULES_FILE=/absolute/path/to/sodalis/apps/server/examples/recording-fridge-rules.json
+COMPANION_RECORDING_STATE_DIR=/absolute/path/to/private-recording-state
+```
+
+Start the stack with local or mock model and speech providers. Set
+`fridgeOpen` to `true` to start the one-minute timer; the warning is deferred
+while `kitchenOccupied` is `true` and cancelled when the fridge closes. Change
+the JSON with an atomic file replacement, keeping both values boolean. The
+directory, not the file, is mounted read-only into the AI container, so
+replacement is visible. The example disables quiet hours for rehearsal and
+rule state persists in the Compose volume. The fixture uses the host's current
+clock; the separate Home Simulator context can still contain historical replay
+time and must not be interpreted as current. This setup does not prove avatar
+delivery or model grounding.
+
+For example, after creating the configured state directory, stage an opening
+and then a closing with atomic replacements:
+
+```sh
+printf '%s\n' '{"fridgeOpen":true,"kitchenOccupied":false}' > /absolute/path/to/private-recording-state/state.json.next
+mv /absolute/path/to/private-recording-state/state.json.next /absolute/path/to/private-recording-state/state.json
+# Wait for the warning, then close the synthetic door.
+printf '%s\n' '{"fridgeOpen":false,"kitchenOccupied":false}' > /absolute/path/to/private-recording-state/state.json.next
+mv /absolute/path/to/private-recording-state/state.json.next /absolute/path/to/private-recording-state/state.json
+```
+
+For the temperature recording, the `avatar-support` replay starts before its
+first measurement. After the stack is ready, run `pnpm home-simulator:advance`
+three times against its own handoff. In the tested dataset this reached the
+09:30 UTC interaction; edited scenarios or dates can produce different data.
+Ask “Wat is in de simulatie de temperatuur in de badkamer? Noem de gesimuleerde
+datum en tijd van de meting.” The observed sample was 20.04 °C on
+15 February 2025 at 10:30 +01:00; it is not today's weather or a live reading.
+The model may omit or misstate the date, so verify its response before recording.
+Advancing changes the replay session for every client using that handoff.
 
 | Setting/rule | Example and exact meaning |
 | --- | --- |
@@ -735,13 +780,15 @@ diagnostics are AI-container log lines for failures (`docker logs <prefix>-ai`).
 ## Long-term memory
 
 `@sodalis/memory` implements [ADR 0005](../../docs/adr/0005-long-term-memory.md)
-in the AI service. It is off unless `MEMORY_ENABLED=true`, and even then
-stores nothing until the user records consent with
-`PUT /api/memory/consent` (`{"kind":"memory","granted":true}`; health facts
-need a separate `health` consent). When active:
+in the AI service. The local development stack enables it without general
+consent by default; see the [stack guide](../../docs/development-stack.md#long-term-memory).
+Elsewhere it is off unless `MEMORY_ENABLED=true`, and requires general consent
+unless `MEMORY_REQUIRE_CONSENT=false`. Extracting and retrieving health facts
+still requires separate `health` consent. Turns can contain health details
+even without that consent. When active:
 
-- every user turn is stored verbatim (L1) in SQLite, then queued for a
-  background write path: a small **gate** model decides whether the turn is
+- every user turn is stored in SQLite after credential redaction (L1), then queued for a
+  background write path: a **gate** decides whether the turn is
   worth analysing, an **extraction** model extracts memories (L2 events,
   L3 transient states, L4 facts), and the same model **reconciles** them
   against similar memories (ADD, UPDATE, SUPERSEDE, NOOP) while keeping
@@ -757,7 +804,7 @@ need a separate `health` consent). When active:
 Settings (defaults in brackets):
 
 - `MEMORY_DB_PATH` [`data/memory.db`; `/data/memory/memory.db` in Compose],
-  `MEMORY_REQUIRE_CONSENT` [`true`], `MEMORY_CONSOLIDATION` [`true`],
+  `MEMORY_REQUIRE_CONSENT` [`true`, except local development stack], `MEMORY_CONSOLIDATION` [`true`],
   `MEMORY_OBSERVATION_SOURCES` [`home`].
 - `MEMORY_HEALTH_CONSENT` [`false`]: for development, records the `health`
   consent at startup when none has been recorded yet (policy version `env`).
@@ -787,9 +834,14 @@ to forget, cascading to inferred items that lose their evidence), `search`,
 `about?q=` (what is known about a person or topic), `DELETE transcripts`, and
 `POST observations`, through which trusted sources (by default `home`) add
 observed events. Health details in observations are dropped.
+`status.consentRequired` identifies whether general memory consent controls
+activation. When it is false, rejecting general consent returns HTTP 409
+instead of claiming that always-on memory was disabled.
 
 The desktop's `/setup` page includes a **Geheugen** section that explains what
-is retained before offering separate memory and health-consent controls. It shows the configured
+is retained before offering separate memory and health-consent controls. In
+always-on development mode the memory control is checked and locked; health
+consent remains independently configurable. It shows the configured
 transcript retention, lets users inspect, correct, and delete active memories,
 and delete transcripts without deleting derived memories. In turn mode, an
 explicit English or Dutch forget command is handled locally before model

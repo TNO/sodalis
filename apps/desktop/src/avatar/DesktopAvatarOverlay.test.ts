@@ -111,6 +111,38 @@ describe("DesktopAvatarOverlay", () => {
     }));
   });
 
+  it("prepares the workflow only after the avatar has finished loading", async () => {
+    vi.mocked(readAssistantMode).mockResolvedValue("workflow");
+    const scene = createSceneHandle();
+    let finishLoading!: () => void;
+    vi.mocked(scene.controller.load).mockImplementation(() => new Promise<void>((resolve) => { finishLoading = resolve; }));
+    vi.mocked(createAvatarScene).mockReturnValue(scene);
+    const prepare = vi.spyOn(WorkflowConversationOrchestrator.prototype, "prepare").mockImplementation(() => {});
+    const host = document.createElement("div");
+    mountedHost = host;
+    document.body.append(host);
+    m.mount(host, { view: () => m(DesktopAvatarOverlay, { asset: humanAsset }) });
+    await vi.waitFor(() => expect(scene.controller.load).toHaveBeenCalledOnce());
+    expect(prepare).not.toHaveBeenCalled();
+    finishLoading();
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledOnce());
+  });
+
+  it("accepts household notifications when the non-3D avatar is ready", async () => {
+    vi.mocked(readAssistantMode).mockResolvedValue("workflow");
+    vi.mocked(ServerNotificationClient.prototype.poll).mockResolvedValue({ enabled: true });
+    vi.spyOn(WorkflowConversationOrchestrator.prototype, "prepare").mockImplementation(() => {});
+    vi.spyOn(WorkflowConversationOrchestrator.prototype, "pausePreparation").mockImplementation(() => {});
+    const dots = AVATAR_CATALOGUE.find((entry) => entry.asset.id === "sodalis-dots")!.asset;
+    const host = document.createElement("div");
+    mountedHost = host;
+    document.body.append(host);
+    m.mount(host, { view: () => m(DesktopAvatarOverlay, { asset: dots }) });
+    await vi.waitFor(() => expect(ServerNotificationClient.prototype.poll).toHaveBeenCalledWith(
+      expect.objectContaining({ busy: false }),
+    ), { timeout: 2_500 });
+  });
+
   it("offers a workflow action's exact confirmation through the desktop UI", async () => {
     vi.mocked(readAssistantMode).mockResolvedValue("workflow");
     const sent = vi.fn(async () => "Sent mock mail.");

@@ -81,12 +81,35 @@ interface AsterRuntime {
     title: string;
     description: string;
     category: string;
+    icon?: string;
     systemFeature: boolean;
     singleton: boolean;
     width: number;
     height: number;
     mount: (window: { body: HTMLElement; addCleanup: (callback: () => void) => void }) => void;
   }): void;
+}
+
+/** Registers the Sodalis-owned synthetic mail UI, not an imported Aster app. */
+export async function registerAsterDemoMailApp(
+  frame: HTMLIFrameElement,
+  mount: (body: HTMLElement) => () => void,
+): Promise<void> {
+  const runtime = await readyRuntime(frame);
+  if (demoMailRuntimes.has(runtime)) return;
+  if (runtime.apps.has("sodalis-demo-mail")) throw new Error("The Sodalis demo mail app is already registered.");
+  runtime.register("sodalis-demo-mail", {
+    title: "Demomail",
+    description: "Synthetische e-mail en lokale concepten.",
+    category: "Sodalis",
+    icon: "mail",
+    systemFeature: false,
+    singleton: true,
+    width: 820,
+    height: 600,
+    mount(window) { window.addCleanup(mount(window.body)); },
+  });
+  demoMailRuntimes.add(runtime);
 }
 
 /** Registers only Sodalis-owned diagnostic UI; it is not an assistant capability. */
@@ -142,6 +165,7 @@ interface AsterFrameWindow extends Window {
 }
 
 const diagnosticRuntimes = new WeakSet<AsterRuntime>();
+const demoMailRuntimes = new WeakSet<AsterRuntime>();
 
 function getRuntime(frame: HTMLIFrameElement): AsterRuntime {
   const runtime = (frame.contentWindow as AsterFrameWindow | null)?.Aster;

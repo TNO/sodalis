@@ -53,6 +53,7 @@ interface ActiveAction {
 
 const MAX_MESSAGE_LENGTH = 12_000;
 const MAX_HISTORY_MESSAGES = 24;
+const PREPARATION_REFRESH_MS = 3 * 60_000;
 let idSequence = 0;
 
 function defaultId(prefix: string): string {
@@ -85,6 +86,11 @@ export class WorkflowConversationOrchestrator {
   private utterancePending = false;
   private submissions = 0;
   private snapshot: ConversationSnapshot;
+  private preparationEnabled = false;
+  private preparationTimer: ReturnType<typeof setTimeout> | undefined;
+  private preparationRequest: Promise<void> | undefined;
+  private preparationCancellation: Promise<void> | undefined;
+  private preparationUnavailableReported = false;
 
   constructor(options: WorkflowConversationOptions) {
     this.client = options.client;
@@ -104,6 +110,68 @@ export class WorkflowConversationOrchestrator {
 
   get state(): ConversationSnapshot {
     return this.snapshot;
+  }
+
+  /** Called after the avatar and desktop actions are ready. */
+  prepare(): void {
+    if (this.preparationEnabled || !this.client.prepare) return;
+    this.preparationEnabled = true;
+    this.schedulePreparation(0);
+  }
+
+  pausePreparation(): void {
+    if (!this.preparationEnabled) return;
+    this.preparationEnabled = false;
+    clearTimeout(this.preparationTimer);
+    const request = this.preparationRequest ?? Promise.resolve();
+    const cancellation = request.then(() => {
+      if (!this.preparationEnabled) return this.client.cancelPreparation?.(this.sessionId);
+      return undefined;
+    }).catch((error: unknown) =>
+      console.error("Cancelling companion preparation failed:", error))
+      .finally(() => {
+        if (this.preparationCancellation === cancellation) this.preparationCancellation = undefined;
+        if (this.preparationEnabled) this.schedulePreparation(0);
+      });
+    this.preparationCancellation = cancellation;
+  }
+
+  dispose(): void {
+    this.pausePreparation();
+  }
+
+  private schedulePreparation(delay: number): void {
+    if (!this.preparationEnabled) return;
+    if (this.preparationCancellation) return;
+    clearTimeout(this.preparationTimer);
+    this.preparationTimer = setTimeout(() => {
+      if (!this.preparationEnabled) return;
+      if (this.running || this.preparationRequest) {
+        this.schedulePreparation(PREPARATION_REFRESH_MS);
+        return;
+      }
+      try {
+        const actions = this.actionRuntime?.getAvailableActions() ?? [];
+        let nextDelay = PREPARATION_REFRESH_MS;
+        const request = this.client.prepare!(this.sessionId, actions)
+          .then((status) => {
+            if (status === "busy") nextDelay = 5_000;
+            if (status === "disabled" && !this.preparationUnavailableReported) {
+              console.warn("Companion preparation is disabled for this model provider.");
+              this.preparationUnavailableReported = true;
+            } else if (status === "preparing") this.preparationUnavailableReported = false;
+          })
+          .catch((error: unknown) => console.error("Preparing the companion session failed:", error))
+          .finally(() => {
+            if (this.preparationRequest === request) this.preparationRequest = undefined;
+            this.schedulePreparation(nextDelay);
+          });
+        this.preparationRequest = request;
+      } catch (error) {
+        console.error("Preparing the companion session failed:", error);
+        this.schedulePreparation(PREPARATION_REFRESH_MS);
+      }
+    }, delay);
   }
 
   get notificationBusy(): boolean {
@@ -305,6 +373,7 @@ export class WorkflowConversationOrchestrator {
     void this.consume(active, [...this.history], inputId).finally(() => {
       active.terminal = true;
       markDone();
+      this.schedulePreparation(0);
     });
   }
 

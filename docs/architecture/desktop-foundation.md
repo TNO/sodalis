@@ -30,6 +30,11 @@ create online meetings. The workflow prompt asks for missing email and
 appointment details one at a time; the model controls the conversation and
 may not always follow that instruction.
 
+Demomail is a Sodalis-owned window registered through `packages/desktop-host`.
+Its synthetic, in-memory mailbox is shared with explicit assistant actions;
+it does not inspect imported apps or their DOM, connect an account, or send
+real messages. It is separate from the server-side mock email reader.
+
 The optional Gesprekslog is a Sodalis-owned Aster app, excluded from the
 assistant's app catalogue. Its in-memory trace is scoped to the requesting
 workflow and is not an assistant capability.

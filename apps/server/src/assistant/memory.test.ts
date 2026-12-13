@@ -6,6 +6,7 @@ import { Memory, MemoryService, MockEmbedder } from "@sodalis/memory";
 import { fact, ScriptedExtractor, ScriptedGate, ScriptedReconciler } from "@sodalis/memory/testing";
 import { createAssistantApp } from "./app.js";
 import { createMemoryFromEnv } from "./memoryConfig.js";
+import { resolveStack } from "../../../../scripts/stack-config.js";
 import {
   memoryPrompt,
   RECALL_MEMORY_INSTRUCTION,
@@ -16,7 +17,7 @@ import {
 const utterance = (text: string) =>
   JSON.stringify({ text, affect: { expression: "neutral", valence: 0, arousal: 0.1, intensity: 0.1 }, interruptible: true });
 
-async function setup(options: { consent?: boolean; replies?: string[]; extractor?: ScriptedExtractor } = {}) {
+async function setup(options: { consent?: boolean; requireConsent?: boolean; replies?: string[]; extractor?: ScriptedExtractor } = {}) {
   const memory = await Memory.open({ path: ":memory:", embedder: new MockEmbedder() });
   const extractor =
     options.extractor ??
@@ -28,6 +29,7 @@ async function setup(options: { consent?: boolean; replies?: string[]; extractor
     gate: new ScriptedGate(() => ({ worthy: 1 })),
     extractor,
     reconciler: new ScriptedReconciler(() => ({ action: "ADD" })),
+    ...(options.requireConsent === undefined ? {} : { requireConsent: options.requireConsent }),
   });
   if (options.consent !== false) memory.store.recordConsent("memory", true, "test");
   const requests: LlmGenerationRequest[] = [];
@@ -154,6 +156,14 @@ describe("assistant memory integration", () => {
 });
 
 describe("memory API", () => {
+  it("reports when memory is active without requiring general consent", async () => {
+    const { json, memory } = await setup({ consent: false, requireConsent: false });
+    const status = await (await json("/api/memory/status", "GET")).json();
+    expect(status).toMatchObject({ active: true, consentRequired: false, consent: { memory: null } });
+    expect((await json("/api/memory/consent", "PUT", { kind: "memory", granted: false })).status).toBe(409);
+    memory.close();
+  });
+
   it("records consent and reports status", async () => {
     const { json } = await setup({ consent: false });
     expect((await json("/api/memory/consent", "PUT", { kind: "memory" })).status).toBe(400);
@@ -165,6 +175,7 @@ describe("memory API", () => {
       retention: string;
     };
     expect(status.active).toBe(true);
+    expect(status).toHaveProperty("consentRequired", true);
     expect(status.consent.health?.granted).toBe(true);
     expect(status.retention).toBe("90d");
   });
@@ -225,6 +236,45 @@ describe("memory API", () => {
 });
 
 describe("memory configuration", () => {
+  it("stores and recalls facts in the local development stack without general consent", async () => {
+    const selection = resolveStack({
+      SODALIS_PROVIDER_MODE: "local", HOME_PROVIDER: "external-api",
+      HOME_API_URL: "http://home.test",
+    });
+    const fetcher: typeof fetch = async (input, init) => {
+      const request = JSON.parse(String(init?.body)) as { input?: string[] };
+      if (String(input).endsWith("/embeddings")) {
+        return Response.json({
+          data: request.input?.map((_, index) => ({ index, embedding: Array(512).fill(0.1) })),
+        });
+      }
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ items: [
+          { layer: "L0", subject: "user", text: "De gebruiker woont in Delft.",
+            event_at: null, sensitivity: "general", provenance: "stated", transient: false },
+          { layer: "L4", subject: "user", text: "De gebruiker heeft een allergie.",
+            event_at: null, sensitivity: "health", provenance: "stated", transient: false },
+        ] }) } }],
+      });
+    };
+    const runtime = await createMemoryFromEnv({
+      ...selection.environment, MEMORY_DB_PATH: ":memory:", MEMORY_CONSOLIDATION: "false",
+    }, { fetch: fetcher });
+    expect(runtime).toBeDefined();
+    const service = runtime!.service;
+    try {
+      expect(service.active()).toBe(true);
+      expect(service.store.hasConsent("memory")).toBe(false);
+      service.recordUserTurn({ sessionId: "s1", turnId: "t1", text: "Ik woon in Delft." });
+      await service.drain();
+      expect(service.store.listItems().map((item) => item.text)).toEqual(["De gebruiker woont in Delft."]);
+      expect((await service.retrieve("Waar woon ik?")).block).toContain("De gebruiker woont in Delft.");
+    } finally {
+      await service.stop();
+      service.memory.close();
+    }
+  });
+
   it("is off by default and validates settings when enabled", async () => {
     expect(await createMemoryFromEnv({})).toBeUndefined();
     await expect(createMemoryFromEnv({ MEMORY_ENABLED: "true" })).rejects.toThrow("MEMORY_EMBED_BASE_URL");
