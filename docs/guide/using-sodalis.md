@@ -91,6 +91,15 @@ Check that the stack is running and that the browser has microphone permission
 if using speech. Try typing to separate microphone issues from conversation
 issues. If assistant configuration discovery fails, the desktop displays the
 error and retries automatically while it remains open. If the reply is visible but
-silent, try **Voorlezen**. Ask the
+silent, try **Voorlezen**.
+
+If Sodalis shows **Spreekt** while the microphone is on but you hear nothing,
+and the sound returns after **Microfoon stoppen**, the headset is likely
+causing it. Using a Bluetooth headset's microphone can switch the headset to a
+call mode that silences other audio. This also happens outside Sodalis; it has
+been observed with Firefox on Windows. Select a built-in or USB microphone in
+the browser's microphone permission and keep the headset for sound.
+
+Ask the
 administrator to consult the
 [troubleshooting reference](https://github.com/TNO/sodalis/blob/main/docs/development-stack.md#troubleshooting).
