@@ -30,6 +30,8 @@ and avatar foundation; later work is sequenced by explicit dependencies.
 - [ ] 0054 Evaluating a MetaHuman avatar export *(needs 0014)*
 - [x] 0055 Adding a male thuiszorg-style avatar option
   *(needs 0010, 0012, 0013, 0016; precedes 0014/0015)*
+- [ ] [0122 Test faster-than-real-time lip sync on M4 Max](0122-mac-video-avatar.md)
+  *(photoreal video portrait research; live playback open)*
 
 ## Desktop avatar presentation
 

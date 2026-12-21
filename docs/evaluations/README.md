@@ -29,6 +29,7 @@ a single place to find conclusions.
 
 | Evaluation | Task | Status |
 | --- | --- | --- |
+| [Mac video lip sync and avatar rendering](mac-video-avatar.md) | 0122 | Offline comparisons, steady-lid atlas, speech-to-motion driver, head and blink layer, and a second portrait documented; live playback remains open |
 | [Dutch TTS models on Hugging Face for a Mac host](dutch-tts-hugging-face.md) | 0036 | Research complete; Mac quality and latency unmeasured |
 | [Mac-native STT and TTS options](macos-speech-options.md) | 0035, 0036 | Research complete; no new benchmarks |
 | [Dutch TTS providers](tts-providers.md) | 0036 | Complete |
@@ -38,6 +39,10 @@ a single place to find conclusions.
 | [CI test tiers and code quality tooling](ci-quality-and-tests.md) | 0065, 0066 | Complete |
 | [Companion harness graph retrieval](companion-harness.md) | 0067, 0070 | Provenance-backed offline sensor journey verified; live-model quality/latency unmeasured |
 | [Harness latency and execution budgets](harness-latency.md) | 0083 | Mock cold/prepared orchestration measured; live voice latency unmeasured |
+| [SparkLive photoreal video avatar](sparklive-photoreal-avatar.md) | — | FlashHead Lite tested on Spark and Mac; live playback and concurrent workload unmeasured |
+| [FlashHead acceleration on Apple Silicon](flashhead-mac-acceleration.md) | — | Metal and quantization research; full-size real-time generation unverified |
+| [LiveAvatar performance and Sodalis fit](liveavatar-performance.md) | — | Source research complete; Mac and Spark inference unmeasured |
+| [audio.cpp in the browser](audio-cpp-browser.md) | — | Source research complete; browser execution and deployment untested |
 | [Model-aware harness compatibility](model-harness-compatibility.md) | 0098 (related research) | Research complete; domain recovery prioritized, model-specific uplift unmeasured |
 | [Home Simulator tool-use tuning](home-simulator-tool-use.md) | 0098–0100, 0104–0112 | Rewritten scenario: baseline 33/45; candidates 37/45 (0108–0110), 37/45 (0108–0111) and 38/45 (0112 catalogue: identifiers fully grounded, fewer calls; household presence claim and a weather paging dip remain). Earlier scenario: 3/30 to 21/30; event-first 8/10; expanded 9/12 |
 | [Ontology feedback after an empty SELECT](ontology-empty-result-vocabulary-feedback.md) | 0098, 0111 (related research) | Research complete; vocabulary-only feedback is conditional and untested with a model; deferred from 0111 |

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dutch speech experiment</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; color: #17212b; }
+    h1 { line-height: 1.15; } button, select, textarea { font: inherit; padding: .6rem .9rem; }
+    button { cursor: pointer; } button:disabled { cursor: wait; } label { display: block; margin: 1.5rem 0 .4rem; }
+    textarea { box-sizing: border-box; display: block; width: 100%; min-height: 8rem; resize: vertical; }
+    audio { display: block; width: 100%; margin: 1rem 0; }
+    video { display: block; width: min(100%, 32rem); margin: 1rem 0; background: #17212b; }
+    video[hidden] { display: none; } .muted { color: #526170; }
+  </style>
+</head>
+<body>
+  <h1>Dutch speech experiment</h1>
+  <p>Record Dutch speech or type text, then try it in different voices. Audio stays on this Mac.</p>
+  <p><button id="record">Start recording</button></p>
+  <p id="status" role="status">Ready. Record for up to 30 seconds, or enter text.</p>
+  <label for="transcript">Text to speak</label>
+  <textarea id="transcript" maxlength="2000" placeholder="Type text here, or record speech above."></textarea>
+  <label for="voice">Voice</label>
+  <select id="voice">
+    <option>Eva</option><option>Ingrid</option><option>Annemiek</option>
+    <option>Thijs</option><option>Rutger</option><option>Maarten</option>
+  </select>
+  <p><button id="speak">Generate speech</button></p>
+  <audio id="audio" controls></audio>
+  <h2>FlashHead avatar</h2>
+  <p>Animate the most recently generated speech with the synthetic Mira portrait. Rendering is offline and may take several times the audio duration.</p>
+  <p id="speech-info" class="muted">Generate speech first.</p>
+  <button id="render" disabled>Generate avatar video</button>
+  <video id="video" controls playsinline hidden></video>
+  <p class="muted">Mira is a synthetic portrait by <a href="https://huggingface.co/Enntity/SparkLive-Starter-Mira">Enntity</a> (CC BY 4.0). FlashHead Lite's video model is for research use.</p>
+  <p class="muted">Models run locally. Video rendering uses temporary files, which are deleted when it finishes. Stop the experiment when finished.</p>
+  <button id="stop">Stop experiment</button>
+  <script>
+    const record = document.querySelector('#record');
+    const speak = document.querySelector('#speak');
+    const render = document.querySelector('#render');
+    const voice = document.querySelector('#voice');
+    const status = document.querySelector('#status');
+    const transcript = document.querySelector('#transcript');
+    const audio = document.querySelector('#audio');
+    const video = document.querySelector('#video');
+    const speechInfo = document.querySelector('#speech-info');
+    let recorder, stream, timer, audioUrl, videoUrl, speechBlob, pending, stopping = false, busy = false;
+
+    function updateControls() {
+      const recording = recorder?.state === 'recording';
+      record.disabled = stopping || busy;
+      speak.disabled = stopping || busy || recording;
+      transcript.disabled = stopping || busy || recording;
+      voice.disabled = stopping || busy || recording;
+      render.disabled = stopping || busy || recording || !speechBlob;
+    }
+    audio.addEventListener('play', () => video.pause());
+    video.addEventListener('play', () => audio.pause());
+
+    function wavFromAudio(buffer) {
+      const input = buffer.getChannelData(0);
+      const wav = new ArrayBuffer(44 + input.length * 2);
+      const data = new DataView(wav);
+      function text(offset, value) { for (let i = 0; i < value.length; i++) data.setUint8(offset + i, value.charCodeAt(i)); }
+      text(0, 'RIFF'); data.setUint32(4, 36 + input.length * 2, true); text(8, 'WAVE');
+      text(12, 'fmt '); data.setUint32(16, 16, true); data.setUint16(20, 1, true);
+      data.setUint16(22, 1, true); data.setUint32(24, buffer.sampleRate, true);
+      data.setUint32(28, buffer.sampleRate * 2, true); data.setUint16(32, 2, true);
+      data.setUint16(34, 16, true); text(36, 'data'); data.setUint32(40, input.length * 2, true);
+      for (let i = 0; i < input.length; i++) {
+        const sample = Math.max(-1, Math.min(1, input[i]));
+        data.setInt16(44 + i * 2, sample < 0 ? sample * 32768 : sample * 32767, true);
+      }
+      return wav;
+    }
+
+    async function checked(response) {
+      if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+      return response;
+    }
+
+    record.addEventListener('click', async () => {
+      if (recorder?.state === 'recording') {
+        record.disabled = true;
+        recorder.stop();
+        return;
+      }
+      busy = true;
+      updateControls();
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (stopping) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        const chunks = [];
+        recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+        recorder.onerror = (event) => { status.textContent = `Recording error: ${event.error?.message ?? 'unknown error'}`; };
+        recorder.onstop = async () => {
+          clearTimeout(timer);
+          stream.getTracks().forEach((track) => track.stop());
+          if (stopping) return;
+          busy = true;
+          updateControls();
+          record.textContent = 'Start recording';
+          try {
+            pending = new AbortController();
+            status.textContent = 'Transcribing locally…';
+            const context = new AudioContext();
+            let decoded;
+            try { decoded = await context.decodeAudioData(await new Blob(chunks).arrayBuffer()); }
+            finally { await context.close(); }
+            const result = await checked(await fetch('/transcribe', {
+              method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wavFromAudio(decoded), signal: pending.signal
+            }));
+            const data = await result.json();
+            if (!data.text?.trim()) throw new Error('No speech was recognized. Try recording again.');
+            transcript.value = data.text;
+            status.textContent = 'Transcription ready. Correct it if needed, then generate speech.';
+          } catch (error) {
+            if (!stopping) status.textContent = `Error: ${error.message}`;
+          } finally {
+            pending = undefined;
+            busy = false;
+            updateControls();
+          }
+        };
+        recorder.start();
+        timer = setTimeout(() => { if (recorder.state === 'recording') recorder.stop(); }, 30000);
+        record.textContent = 'Stop recording';
+        status.textContent = 'Recording…';
+        busy = false;
+        updateControls();
+      } catch (error) {
+        stream?.getTracks().forEach((track) => track.stop());
+        status.textContent = `Microphone error: ${error.message}`;
+        busy = false;
+        updateControls();
+      }
+    });
+    speak.addEventListener('click', async () => {
+      const text = transcript.value.trim();
+      if (!text) {
+        status.textContent = 'Enter text or record speech first.';
+        transcript.focus();
+        return;
+      }
+      busy = true;
+      pending = new AbortController();
+      updateControls();
+      try {
+        status.textContent = `Generating speech with ${voice.value}…`;
+        const speech = await checked(await fetch('/speak', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, voice: voice.value }), signal: pending.signal
+        }));
+        if (audioUrl) URL.revokeObjectURL(audioUrl);
+        speechBlob = await speech.blob();
+        audioUrl = URL.createObjectURL(speechBlob);
+        audio.src = audioUrl;
+        if (videoUrl) URL.revokeObjectURL(videoUrl);
+        videoUrl = undefined;
+        video.pause();
+        video.removeAttribute('src');
+        video.hidden = true;
+        speechInfo.textContent = `Ready to animate the speech generated with ${voice.value}.`;
+        try { await audio.play(); status.textContent = 'Done. Choose another voice to hear the same text again.'; }
+        catch { status.textContent = 'Done. Press play to hear the result.'; }
+      } catch (error) {
+        if (!stopping) status.textContent = `Error: ${error.message}`;
+      } finally {
+        pending = undefined;
+        busy = false;
+        updateControls();
+      }
+    });
+    render.addEventListener('click', async () => {
+      if (!speechBlob) return;
+      busy = true;
+      pending = new AbortController();
+      updateControls();
+      try {
+        audio.pause();
+        status.textContent = 'Rendering the avatar locally. This may take a while…';
+        const result = await checked(await fetch('/flashhead', {
+          method: 'POST', headers: { 'Content-Type': 'audio/wav' },
+          body: speechBlob, signal: pending.signal
+        }));
+        if (videoUrl) URL.revokeObjectURL(videoUrl);
+        videoUrl = URL.createObjectURL(await result.blob());
+        video.src = videoUrl;
+        video.hidden = false;
+        try { await video.play(); status.textContent = 'Avatar video ready.'; }
+        catch { status.textContent = 'Avatar video ready. Press play to watch.'; }
+      } catch (error) {
+        if (!stopping) status.textContent = `Avatar error: ${error.message}`;
+      } finally {
+        pending = undefined;
+        busy = false;
+        updateControls();
+      }
+    });
+    document.querySelector('#stop').addEventListener('click', async () => {
+      stopping = true;
+      pending?.abort();
+      if (recorder?.state === 'recording') recorder.stop();
+      try {
+        await checked(await fetch('/stop', { method: 'POST' }));
+        status.textContent = 'Experiment stopped. Close this page.';
+        updateControls();
+      } catch (error) { stopping = false; updateControls(); status.textContent = `Error: ${error.message}`; }
+    });
+  </script>
+</body>
+</html>

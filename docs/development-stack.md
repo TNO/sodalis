@@ -1755,6 +1755,243 @@ Without FFmpeg installed locally, the FFmpeg-dependent vitest and Python tests
 skip; CI always runs them. The decision record is
 [ADR 0006](adr/0006-ci-cd.md).
 
+## Isolated Dutch audio.cpp experiment (macOS)
+
+This optional push-to-talk experiment is separate from Sodalis and does not
+change its speech configuration. On Apple Silicon it runs Cohere Transcribe 2
+Nano and Dutch Phonon on Metal, with the [observed limitations and results](evaluations/sparklive-photoreal-avatar.md#dutch-audiocpp-experiment-on-apple-silicon).
+It requires Node/pnpm and the following files under ignored `models/`:
+
+```text
+models/audio-cpp-experiment/
+  prebuilt/audiocpp_cli
+  prebuilt/audiocpp_server
+  experiment-models/
+    cohere/cohere-nano-q8.gguf
+    phonon/config.json
+    phonon/model.safetensors
+    phonon/tokenizer.model
+    phonon/embeddings/{Eva,Ingrid,Annemiek,Thijs,Rutger,Maarten}.safetensors
+    flashhead/SoulX-FlashHead-Lite-Q8_0.gguf
+    flashhead/mira.png
+```
+
+The tested binary is the official
+[v0.9.8-mr3-acemusic macOS ARM64 Metal release](https://github.com/0xShug0/audio.cpp/releases/tag/v0.9.8-mr3-acemusic)
+(`audio-v0.9.8-mr3-acemusic-bin-macos-arm64-metal.tar.gz`, SHA-256
+`b0c976526a46b52b37547b6f21ea81f7af2b467ab7f3a560b7dbc792521c61e7`).
+The tested [Cohere Nano Q8 GGUF](https://huggingface.co/audio-cpp/audio.cpp-gguf/blob/f05ebc0b19ecfb87f4e13c9727143e7f383d9da4/Cohere-Transcribe-2-GGUF/cohere-transcribe-2.0-nano-q8_0.gguf)
+has SHA-256 `c2df7d2113cb12d230e04153ffc3610284f69d5eeb7b7f9735492ce5ef039fbe`.
+Obtain `config.json`, `model.safetensors` and `tokenizer.model` from the gated
+[Dutch Phonon checkpoint](https://huggingface.co/gradium/phonon-40m-nl/tree/327dae12de9b8e6669f9a78ef0df08f13dc55b1d)
+using authorized access. The Gradium server's cached `model.q8.gguf` does not
+load in this audio.cpp release. Copy the six selected voice latents from an
+authorized [voice catalog](https://huggingface.co/gradium/phonon-voices) or
+existing local cache, renaming each file to the corresponding name above.
+Do not commit model weights, voice files or credentials; Phonon 40M is
+CC BY-NC 4.0.
+
+For avatar video, install FFmpeg with `ffmpeg` and `ffprobe`, and obtain
+[FlashHead Lite Q8](https://huggingface.co/audio-cpp/SoulX-FlashHead-GGUF/blob/cc83157045008de647a4ba11ca5ed19e66caa575/SoulX-FlashHead-Lite-Q8_0.gguf)
+(SHA-256 `29f186f666a4b1ee8af257a2163d521545d94c600c46d97998c57d6fefc95751`)
+and the [Mira synthetic portrait](https://huggingface.co/Enntity/SparkLive-Starter-Mira/blob/b94d20e629113eb6207022d67b7503e77a826557/identity/home.png)
+at the paths above. Mira is an Enntity CC BY 4.0 asset. FlashHead Lite uses an
+LTX VAE limited to research use; do not assume the GGUF's code licence
+overrides the model's component licences.
+
+Start from the repository root:
+
+```sh
+pnpm exec tsx scripts/audio-cpp-dutch.ts
+```
+
+Open `http://127.0.0.1:43167/` and enter text, or record up to 30 seconds
+after granting microphone access. Correct the transcription if needed;
+choose a voice and generate speech as often as desired. **Generate avatar
+video** renders the latest generated speech offline and can take several
+times its duration.
+
+The speech-only path holds recordings in memory. Avatar rendering writes
+speech and intermediate frames to a private temporary directory, removed after
+the request or on an orderly stop; an abnormal termination may leave it
+behind. Click **Stop experiment** or press Ctrl-C in the terminal to stop
+both processes. The page and API bind only to loopback; audio.cpp uses a Unix
+socket in a private temporary directory. The UI restricts requests to its
+own origin, but this is an unauthenticated local experiment, not a remote or
+production service.
+
+## Reproduce full-frame motion reconstruction
+
+The reconstruction and region-decoder scripts, fixtures, and model files are
+local research assets under ignored `models/video-avatar/reconstruction/`;
+they are not product code and must not be committed. Start with the fixtures
+and environment described in that directory's README. From the reconstruction
+directory, fit the residual and direct-patch decoders against the frozen
+training atlas:
+
+```sh
+py=../.venv/bin/python
+OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 \
+  "$py" renderer_regions.py fit --atlas renderer-atlas.npz --video train.mp4 \
+  --motion renderer-train-motion.npz --tag residual-rerun
+OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 \
+  "$py" renderer_direct.py fit --atlas renderer-atlas.npz --video train.mp4 \
+  --motion renderer-train-motion.npz --tag direct-rerun
+```
+
+Each fit writes its report, weights, and selection atlas to the same ignored
+directory. Choose a new `--tag` for every rerun; the scripts refuse to
+overwrite outputs. The direct decoder's `render` command accepts the
+validation motion and audio to regenerate a local MP4 and timing report.
+The local `renderer_widemask.py` follow-up harness compares opaque eye masks.
+For example, run the 2 px dilation and 1 px feather variant from the
+reconstruction directory:
+
+```sh
+OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 \
+  "$py" renderer_widemask.py --model renderer-refined-atlas.npz \
+  --motion renderer-test-motion.npz --audio ../compare/speech.wav \
+  --output decoder-mask2-ingrid.mp4 --metrics decoder-mask2-ingrid-timings.json \
+  --runs 3 --mask-dilation-px 2 --mask-feather-sigma-px 1
+```
+
+Use distinct output names for every run. The same command with
+`--motion renderer-validation-motion.npz --audio validation.wav` checks Eva;
+use `--mask-dilation-px 5 --mask-feather-sigma-px 2` for the wider variant.
+Regenerate MediaPipe annotations and compare each result with
+`compare-stability.py` before interpreting temporal or articulation metrics.
+The measured comparison and current no-go decision are in the
+[Mac video lip sync evaluation](evaluations/mac-video-avatar.md).
+
+### Reproduce detail and native-resolution screens
+
+These are local research probes only. From the reconstruction directory,
+generate the detail-transfer candidates and the combined causal temperature
+candidate. Use fresh output names for reruns; the generated media and metrics
+remain in ignored `models/` storage:
+
+```sh
+py=../.venv/bin/python
+"$py" renderer_detail_mix.py --stable renderer-stable-causal.mp4 \
+  --previous renderer-refined.mp4 --audio ../compare/speech.wav \
+  --out-prefix detail-mix-ingrid
+"$py" - <<'PY'
+import argparse
+import cv2
+import renderer_stable
+from pathlib import Path
+
+renderer_stable.TEMPERATURE.update(mouth=8.0, eye_left=2.0, eye_right=2.0)
+cv2.setNumThreads(2)
+renderer_stable.render(argparse.Namespace(
+    style="causal", model=Path("renderer-refined-atlas.npz"),
+    motion=Path("renderer-test-motion.npz"), audio=Path("../compare/speech.wav"),
+    output=Path("renderer-temp-combined-ingrid.mp4"),
+    metrics=Path("renderer-temp-combined-ingrid.json"), raw=None, runs=1,
+))
+PY
+"$py" compare-stability.py --teacher ../compare/flashhead.mp4 \
+  --geometry renderer-test-motion.npz --candidate renderer-temp-combined-ingrid.mp4 \
+  --old renderer-stable-causal.mp4 --wav ../compare/speech.wav \
+  --metrics renderer-temp-combined-ingrid-review.json \
+  --out-prefix comparison-temp-combined-ingrid
+```
+
+For Eva, use `renderer-validation-motion.npz`, `validation.wav`,
+`renderer-validation-causal.mp4`, and `renderer-temp-combined-eva.mp4` in the
+temperature-render and comparison commands. To screen a native 1024 × 1024
+FlashHead output without editing its pinned config, first make an isolated
+0.8-second fixture from the existing local PCM:
+
+```sh
+mkdir -p models/video-avatar/reconstruction/native-1024-probe
+ffmpeg -v error -y -i models/video-avatar/reconstruction/train.wav -t 0.8 \
+  -ar 16000 -ac 1 -c:a pcm_s16le \
+  models/video-avatar/reconstruction/native-1024-probe/train.wav
+```
+
+Then run the pinned MPS port from its own directory. The in-memory override
+does not persist to source or configuration files:
+
+```sh
+cd models/audio-cpp-experiment/flashhead-mps
+.venv/bin/python - <<'PY'
+import runpy
+import sys
+from pathlib import Path
+import flash_head.inference as inference
+
+root = Path.cwd().parents[2]
+fixture = root / "models/video-avatar/reconstruction/native-1024-probe"
+inference.infer_params.update(height=1024, width=1024)
+sys.argv = [
+    "train-run.py", "--fixture", str(fixture), "--weights",
+    str(Path.cwd() / "weights"), "--portrait",
+    str(root / "models/video-avatar/compare/neutral512.png"),
+]
+runpy.run_path(str(root / "models/video-avatar/reconstruction/train-run.py"),
+               run_name="__main__")
+PY
+```
+
+The probe writes only under the isolated fixture. Downsample its output to
+512 before comparing it with the original 512 run; a changed latent shape
+changes the noise tensor, so this short screen is not a frame-matched quality
+benchmark. See the [evaluation's resolution and detail results](evaluations/mac-video-avatar.md#eye-mask-and-preparation-resolution-follow-up).
+
+### Reproduce the base-aware eye mask
+
+The local `renderer_stable.py` causal and spatial styles now include the
+base-aware eye mask, so earlier stabilized metrics were measured without it.
+From the reconstruction directory, render and compare Ingrid; add
+`renderer_stable.TEMPERATURE.update(eye_left=1.0, eye_right=1.0)` before
+`render` in the Python form above for the sharper-eye variant:
+
+```sh
+py=../.venv/bin/python
+"$py" renderer_stable.py --style causal --model renderer-refined-atlas.npz \
+  --motion renderer-test-motion.npz --audio ../compare/speech.wav \
+  --output renderer-stable-baseaware-ingrid.mp4 \
+  --metrics renderer-stable-baseaware-ingrid.json --runs 3
+"$py" compare-stability.py --teacher ../compare/flashhead.mp4 \
+  --geometry renderer-test-motion.npz \
+  --candidate renderer-stable-baseaware-ingrid.mp4 \
+  --old renderer-stable-causal.mp4 --wav ../compare/speech.wav \
+  --metrics renderer-stable-baseaware-ingrid-review.json \
+  --out-prefix comparison-baseaware-ingrid
+```
+
+For Eva, use `validation.mp4`, `renderer-validation-motion.npz`,
+`validation.wav` and `renderer-validation-causal.mp4`. The comparison
+script's column labels still read "Previous" and "Stabilized"; here they mean
+the old stabilized render and the base-aware candidate. Results are in the
+[evaluation](evaluations/mac-video-avatar.md#base-aware-eye-mask).
+
+The same renderer now also applies the rigid iris shift and the face-box
+detail restore by default (`StablePart.gaze` and `StableRenderer.detail`),
+so the command above reproduces the
+[gaze and detail follow-up](evaluations/mac-video-avatar.md#gaze-eyebrow-and-skin-detail-follow-up)
+when written to `renderer-gaze-detail-ingrid.mp4`. Pass several files as
+`--candidate` to `compare-stability.py` to tabulate them together.
+
+To reproduce the
+[steady-lid eye atlas](evaluations/mac-video-avatar.md#steady-lid-eye-atlas),
+rebuild the eye exemplars from steady-lid training frames, plus 48
+[blink donors](evaluations/mac-video-avatar.md#blink-donors-in-the-eye-atlas),
+cropped to [boxes that hold the brows](evaluations/mac-video-avatar.md#brow-box-in-the-eye-atlas):
+
+```sh
+"$py" clean_eye_atlas.py --model renderer-refined-atlas.npz \
+  --video train.mp4 --motion renderer-train-motion.npz \
+  --blink-donors 48 --brow-boxes --out renderer-steady-atlas.npz
+```
+
+Without `--brow-boxes` the command reproduces the earlier 88×88 eye
+boxes, and without `--blink-donors` the steady-only atlas.
+
+Then pass `--model renderer-steady-atlas.npz` to the render command above.
+The renderer's `EYE_DONORS` cap of 16 is on by default.
+
 ## Troubleshooting
 
 - **Compose not found or cannot connect:** Check `docker compose version`,
